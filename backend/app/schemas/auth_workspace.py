@@ -76,6 +76,10 @@ class WorkspaceMemberRequest(BaseModel):
     role: WorkspaceRole = "member"
 
 
+class WorkspaceMemberRoleUpdateRequest(BaseModel):
+    role: WorkspaceRole
+
+
 class WorkspaceMemberOut(BaseModel):
     id: UUID
     account_id: UUID
@@ -89,7 +93,7 @@ class AuditLogOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
-    workspace_id: UUID
+    workspace_id: UUID | None
     actor_email: str | None
     action: str
     resource_type: str

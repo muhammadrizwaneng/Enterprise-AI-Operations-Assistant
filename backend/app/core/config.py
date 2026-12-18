@@ -2,12 +2,58 @@
 
 from functools import lru_cache
 from pathlib import Path
+import secrets
 
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Project root: .../Enterprise AI Operations Assistant
 _PROJECT_ROOT = Path(__file__).resolve().parents[3]
 _ENV_FILE = _PROJECT_ROOT / ".env"
+
+DEV_ENVIRONMENTS = frozenset({"development", "dev", "local", "test", "testing"})
+WEAK_OR_PLACEHOLDER_SECRETS = frozenset(
+    {
+        "dev-local-only-change-auth-secret-key",
+        "change-me-in-local-env",
+        "changeme",
+        "change-me",
+        "secret",
+        "default",
+        "password",
+        "test-secret",
+    }
+)
+MIN_AUTH_SECRET_LENGTH = 32
+MIN_AUTH_SECRET_UNIQUE_CHARS = 10
+
+# Process-local random fallback used ONLY when app_env is a local dev/test env
+# and AUTH_SECRET_KEY is not configured. Never hardcoded or predictable.
+_EPHEMERAL_DEV_SECRET: str | None = None
+
+
+def _get_ephemeral_dev_secret() -> str:
+    global _EPHEMERAL_DEV_SECRET
+    if _EPHEMERAL_DEV_SECRET is None:
+        _EPHEMERAL_DEV_SECRET = secrets.token_urlsafe(48)
+    return _EPHEMERAL_DEV_SECRET
+
+
+def is_weak_or_placeholder_secret(secret: str) -> bool:
+    """Return True when a signing secret is empty, weak, or a known placeholder."""
+    cleaned = (secret or "").strip()
+    if not cleaned:
+        return True
+    lowered = cleaned.lower()
+    if lowered in WEAK_OR_PLACEHOLDER_SECRETS:
+        return True
+    if lowered.startswith(("dev-", "change-me", "placeholder", "example-")):
+        return True
+    if len(cleaned) < MIN_AUTH_SECRET_LENGTH:
+        return True
+    if len(set(cleaned)) < MIN_AUTH_SECRET_UNIQUE_CHARS:
+        return True
+    return False
 
 
 class Settings(BaseSettings):
@@ -21,9 +67,10 @@ class Settings(BaseSettings):
 
     app_name: str = "Enterprise AI Operations Assistant"
     app_env: str = "development"
-    debug: bool = True
-    database_url: str = (
-        "postgresql+psycopg://postgres:password@localhost:5432/enterprise_ai"
+    debug: bool = False
+    database_url: str = Field(
+        default="postgresql+psycopg://postgres:password@localhost:5432/enterprise_ai",
+        repr=False,
     )
     dataset_seed: int = 42
 
@@ -88,13 +135,55 @@ class Settings(BaseSettings):
     )
 
     # Future API providers (optional; never hardcode secrets)
-    openai_api_key: str | None = None
+    openai_api_key: str | None = Field(default=None, repr=False)
     openai_base_url: str = "https://api.openai.com/v1"
-    anthropic_api_key: str | None = None
+    anthropic_api_key: str | None = Field(default=None, repr=False)
 
-    # Platform auth & session security (override AUTH_SECRET_KEY in .env)
-    auth_secret_key: str = "dev-local-only-change-auth-secret-key"
+    # Platform auth & session security (must be set to a strong secret in non-dev envs)
+    auth_secret_key: str = Field(default="", repr=False)
     auth_token_ttl_hours: int = 24
+
+    @model_validator(mode="after")
+    def validate_auth_secret(self) -> "Settings":
+        """Fail fast on insecure secrets, debug=True, or placeholder DB URL outside local dev/test."""
+        env_name = (self.app_env or "").strip().lower()
+        secret = (self.auth_secret_key or "").strip()
+        db_url = (self.database_url or "").strip()
+
+        if env_name not in DEV_ENVIRONMENTS:
+            if self.debug:
+                raise ValueError(
+                    f"DEBUG must be False in non-development environment '{self.app_env}'."
+                )
+            if not db_url or "postgres:password@localhost" in db_url:
+                raise ValueError(
+                    f"DATABASE_URL must be explicitly configured without default placeholder credentials in '{self.app_env}'."
+                )
+            if is_weak_or_placeholder_secret(secret):
+                raise ValueError(
+                    "Insecure AUTH_SECRET_KEY for non-development environment "
+                    f"'{self.app_env}'. Set a high-entropy secret of at least "
+                    f"{MIN_AUTH_SECRET_LENGTH} characters (e.g., via `secrets.token_urlsafe(48)`)."
+                )
+        elif not secret:
+            # Convenient local dev/test fallback using a process-random ephemeral key
+            self.auth_secret_key = _get_ephemeral_dev_secret()
+        return self
+
+
+def validate_runtime_security(cfg: Settings | None = None) -> None:
+    """Explicit startup guard verifying production security configuration."""
+    active = cfg or get_settings()
+    env_name = (active.app_env or "").strip().lower()
+    if env_name not in DEV_ENVIRONMENTS:
+        if active.debug:
+            raise RuntimeError("Startup aborted: DEBUG must be False in production.")
+        if not (active.database_url or "").strip() or "postgres:password@localhost" in active.database_url:
+            raise RuntimeError("Startup aborted: DATABASE_URL is missing or uses default placeholder credentials.")
+        if is_weak_or_placeholder_secret(active.auth_secret_key):
+            raise RuntimeError(
+                "Startup aborted: AUTH_SECRET_KEY is missing, weak, or a placeholder in production."
+            )
 
 
 @lru_cache

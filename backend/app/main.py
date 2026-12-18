@@ -13,7 +13,7 @@ from app.api.platform_ops import router as platform_ops_router
 from app.api.rag import router as rag_router
 from app.api.routes import router
 from app.api.search import router as search_router
-from app.core.config import get_settings
+from app.core.config import get_settings, validate_runtime_security
 from app.core.logging import setup_logging
 from app.db.init_db import init_db
 
@@ -23,7 +23,8 @@ setup_logging()
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """Ensure ORM tables exist (including new chat tables) on startup."""
+    """Validate runtime security and ensure ORM tables exist on startup."""
+    validate_runtime_security(get_settings())
     init_db()
     yield
 

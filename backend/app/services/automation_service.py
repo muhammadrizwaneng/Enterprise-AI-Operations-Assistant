@@ -1,13 +1,14 @@
-"""Controlled template-based automation engine with approvals, idempotency, retries, and kill switch."""
+"""Controlled template-based automation engine with approvals, atomic idempotency, rate limits, retries, and kill switch."""
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models.platform import (
@@ -15,6 +16,7 @@ from app.models.platform import (
     AutomationWorkflow,
     PlatformAccount,
     Workspace,
+    WorkspaceMembership,
 )
 from app.schemas.operations import (
     AutomationTemplateOut,
@@ -22,46 +24,76 @@ from app.schemas.operations import (
     WorkflowDraftRequest,
 )
 from app.services.analytics_service import compute_workspace_analytics
-from app.services.auth_service import record_audit_event
+from app.services.auth_service import record_audit_event, sanitize_sensitive_dict
 
 CONTROLLED_TEMPLATES: dict[str, AutomationTemplateOut] = {
     "daily_ops_summary": AutomationTemplateOut(
         template_key="daily_ops_summary",
         name="Daily Operations Summary",
-        description="Generates a grounded daily KPI & quality warning summary for the owner.",
+        description=(
+            "Internal controlled action: generates a grounded daily KPI & quality warning "
+            "summary snapshot (does not send external emails/messages)."
+        ),
         trigger_type="schedule:daily",
         default_condition={"min_records": 1},
-        default_action={"channel": "dashboard_and_report", "action_type": "ops_summary"},
+        default_action={
+            "channel": "dashboard_and_report",
+            "action_type": "ops_summary",
+            "execution_mode": "internal_controlled",
+        },
         requires_approval=True,
     ),
     "low_stock_alert": AutomationTemplateOut(
         template_key="low_stock_alert",
         name="Low-Stock & Reorder Alert",
-        description="Flags SKUs or batches at or below reorder threshold and drafts reorder suggestions.",
+        description=(
+            "Internal controlled action: evaluates deterministic reorder thresholds and "
+            "records low-stock alert payloads (no external vendor POs executed)."
+        ),
         trigger_type="threshold:stock_level",
         default_condition={"use_item_reorder_level": True},
-        default_action={"channel": "owner_alert", "action_type": "low_stock_notification"},
+        default_action={
+            "channel": "owner_alert",
+            "action_type": "low_stock_notification",
+            "execution_mode": "internal_controlled",
+        },
         requires_approval=True,
     ),
     "deadline_or_sla_reminder": AutomationTemplateOut(
         template_key="deadline_or_sla_reminder",
         name="Pending Order / Deliverable SLA Reminder",
-        description="Identifies pending orders or agency deliverables needing team attention.",
+        description=(
+            "Internal controlled action: flags pending orders or deliverables needing attention "
+            "(does not message external customers)."
+        ),
         trigger_type="schedule:hourly",
         default_condition={"status": "pending"},
-        default_action={"channel": "team_reminder", "action_type": "sla_reminder"},
+        default_action={
+            "channel": "team_reminder",
+            "action_type": "sla_reminder",
+            "execution_mode": "internal_controlled",
+        },
         requires_approval=True,
     ),
     "refund_review_action": AutomationTemplateOut(
         template_key="refund_review_action",
-        name="Refund / Financial Adjustment Action",
-        description="High-risk financial action requiring explicit owner/admin approval before execution.",
+        name="Refund / Financial Adjustment Proposal",
+        description=(
+            "High-risk controlled action requiring explicit workspace owner approval before "
+            "recording an internal billing review item (no live payment gateway transfer)."
+        ),
         trigger_type="manual:owner_trigger",
         default_condition={"max_refund_amount": 500},
-        default_action={"channel": "billing_queue", "action_type": "financial_refund"},
+        default_action={
+            "channel": "billing_queue",
+            "action_type": "financial_refund",
+            "execution_mode": "internal_controlled",
+        },
         requires_approval=True,
     ),
 }
+
+HIGH_RISK_TEMPLATES = frozenset({"refund_review_action"})
 
 
 def list_automation_templates() -> list[AutomationTemplateOut]:
@@ -75,7 +107,7 @@ def draft_workflow_from_template(
     account: PlatformAccount,
     payload: WorkflowDraftRequest,
 ) -> AutomationWorkflow:
-    """Create a workflow strictly from a controlled template (no arbitrary code execution)."""
+    """Create a workflow strictly from a controlled template with locked action_type."""
     template = CONTROLLED_TEMPLATES.get(payload.template_key)
     if template is None:
         raise HTTPException(
@@ -83,14 +115,27 @@ def draft_workflow_from_template(
             detail=f"Unknown controlled template '{payload.template_key}'.",
         )
 
+    sanitized_cond = sanitize_sensitive_dict(payload.condition_config or {})
+    sanitized_act = sanitize_sensitive_dict(payload.action_config or {})
+    if not isinstance(sanitized_cond, dict):
+        sanitized_cond = {}
+    if not isinstance(sanitized_act, dict):
+        sanitized_act = {}
+
+    # Never allow user input to override controlled template action_type or execution_mode
+    merged_action = {
+        **sanitized_act,
+        **template.default_action,
+    }
+
     workflow = AutomationWorkflow(
         workspace_id=workspace.id,
         template_key=template.template_key,
         name=(payload.name or template.name).strip(),
         description=template.description,
         trigger_type=template.trigger_type,
-        condition_config={**template.default_condition, **payload.condition_config},
-        action_config={**template.default_action, **payload.action_config},
+        condition_config={**template.default_condition, **sanitized_cond},
+        action_config=merged_action,
         requires_approval=True,
         approval_status="pending_approval",
         is_enabled=False,
@@ -121,10 +166,28 @@ def approve_or_reject_workflow(
     workspace: Workspace,
     workflow: AutomationWorkflow,
     account: PlatformAccount,
+    actor_membership: WorkspaceMembership,
     decision: str,
     note: str | None = None,
 ) -> AutomationWorkflow:
-    """Owner/admin approves or rejects a workflow before it can run."""
+    """Approve or reject a workflow; high-risk financial templates require 'owner' role."""
+    if workflow.template_key in HIGH_RISK_TEMPLATES and actor_membership.role != "owner":
+        record_audit_event(
+            db,
+            workspace_id=workspace.id,
+            actor=account,
+            action="workflow.approval_denied",
+            resource_type="automation_workflow",
+            resource_id=str(workflow.id),
+            outcome="denied",
+            details={"reason": "owner_required_for_high_risk_template"},
+        )
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="High-risk financial workflow approvals require the workspace 'owner' role.",
+        )
+
     now = datetime.now(timezone.utc)
     if decision == "approve":
         workflow.approval_status = "approved"
@@ -215,16 +278,19 @@ def _run_controlled_action(
     workflow: AutomationWorkflow,
     payload: dict[str, Any],
 ) -> dict[str, Any]:
-    """Execute deterministic, sandboxed action logic for the controlled template."""
+    """Execute deterministic internal controlled action logic (no live external side effects)."""
     analytics = compute_workspace_analytics(db, workspace)
+    safe_payload = sanitize_sensitive_dict(payload)
     if workflow.template_key == "low_stock_alert":
         return {
+            "execution_mode": "internal_controlled",
             "action": "low_stock_notification",
             "low_stock_count": len(analytics.low_stock_items),
             "items": [i.model_dump() for i in analytics.low_stock_items],
         }
     if workflow.template_key == "daily_ops_summary":
         return {
+            "execution_mode": "internal_controlled",
             "action": "ops_summary",
             "currency": analytics.currency,
             "net_sales": analytics.net_sales,
@@ -233,14 +299,33 @@ def _run_controlled_action(
         }
     if workflow.template_key == "deadline_or_sla_reminder":
         return {
+            "execution_mode": "internal_controlled",
             "action": "sla_reminder",
             "pending_orders_count": analytics.pending_orders_count,
         }
     return {
+        "execution_mode": "internal_controlled",
         "action": workflow.action_config.get("action_type", "controlled_action"),
         "approved_by_id": str(workflow.approved_by_id) if workflow.approved_by_id else None,
-        "payload_echo": payload,
+        "payload_echo": safe_payload,
     }
+
+
+def _recent_execution_count(db: Session, *, workspace_id: UUID, workflow_id: UUID) -> int:
+    window_start = datetime.now(timezone.utc) - timedelta(hours=1)
+    return int(
+        db.scalar(
+            select(func.count())
+            .select_from(AutomationExecution)
+            .where(
+                AutomationExecution.workspace_id == workspace_id,
+                AutomationExecution.workflow_id == workflow_id,
+                AutomationExecution.created_at >= window_start,
+                AutomationExecution.status.in_(("succeeded", "failed", "running")),
+            )
+        )
+        or 0
+    )
 
 
 def execute_workflow(
@@ -252,12 +337,26 @@ def execute_workflow(
     request: ExecutionRunRequest,
 ) -> AutomationExecution:
     """
-    Execute an automation workflow safely:
-    1. Enforce idempotency key (retries never duplicate succeeded actions).
-    2. Block and log if unapproved.
-    3. Block and log if paused / kill-switch active.
-    4. Retry transient errors up to max_retries and log failures.
+    Execute a controlled automation workflow safely:
+    1. Enforce workspace scoping and idempotency key (atomic savepoint prevents races).
+    2. Block and audit unapproved workflows.
+    3. Block and audit paused / kill-switched workflows.
+    4. Enforce per-hour rate limits.
+    5. Retry transient errors up to max_retries without duplicating completed actions.
     """
+    if workflow.workspace_id != workspace.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Workflow does not belong to target workspace.",
+        )
+
+    # Lock workflow row in PostgreSQL to serialize rate-limit checks & idempotency slot claims
+    db.scalar(
+        select(AutomationWorkflow)
+        .where(AutomationWorkflow.id == workflow.id)
+        .with_for_update()
+    )
+
     existing = db.scalar(
         select(AutomationExecution).where(
             AutomationExecution.workspace_id == workspace.id,
@@ -269,58 +368,83 @@ def execute_workflow(
         return existing
 
     now = datetime.now(timezone.utc)
+    safe_trigger = sanitize_sensitive_dict(request.trigger_payload)
+    if not isinstance(safe_trigger, dict):
+        safe_trigger = {}
 
     if workflow.requires_approval and workflow.approval_status != "approved":
-        execution = AutomationExecution(
-            workspace_id=workspace.id,
-            workflow_id=workflow.id,
-            idempotency_key=request.idempotency_key,
-            status="blocked_unapproved",
-            attempt_count=0,
-            trigger_payload=request.trigger_payload,
-            result_payload={},
-            error_message="Execution blocked: workflow has not received human approval.",
-            completed_at=now,
-        )
-        db.add(execution)
-        record_audit_event(
+        return _record_blocked_execution(
             db,
-            workspace_id=workspace.id,
-            actor=account,
-            action="execution.blocked_unapproved",
-            resource_type="automation_workflow",
-            resource_id=str(workflow.id),
-            outcome="blocked",
-            details={"idempotency_key": request.idempotency_key},
+            workspace=workspace,
+            workflow=workflow,
+            account=account,
+            idempotency_key=request.idempotency_key,
+            trigger_payload=safe_trigger,
+            status_name="blocked_unapproved",
+            audit_action="execution.blocked_unapproved",
+            reason="Execution blocked: workflow has not received human approval.",
+            now=now,
         )
-        db.flush()
-        return execution
 
     if workflow.is_paused or workflow.kill_switch_triggered or not workflow.is_enabled:
-        execution = AutomationExecution(
-            workspace_id=workspace.id,
-            workflow_id=workflow.id,
-            idempotency_key=request.idempotency_key,
-            status="blocked_paused",
-            attempt_count=0,
-            trigger_payload=request.trigger_payload,
-            result_payload={},
-            error_message="Execution blocked: workflow is paused or kill-switch is active.",
-            completed_at=now,
-        )
-        db.add(execution)
-        record_audit_event(
+        return _record_blocked_execution(
             db,
-            workspace_id=workspace.id,
-            actor=account,
-            action="execution.blocked_paused",
-            resource_type="automation_workflow",
-            resource_id=str(workflow.id),
-            outcome="blocked",
-            details={"idempotency_key": request.idempotency_key},
+            workspace=workspace,
+            workflow=workflow,
+            account=account,
+            idempotency_key=request.idempotency_key,
+            trigger_payload=safe_trigger,
+            status_name="blocked_paused",
+            audit_action="execution.blocked_paused",
+            reason="Execution blocked: workflow is paused or kill-switch is active.",
+            now=now,
         )
-        db.flush()
-        return execution
+
+    if (
+        _recent_execution_count(
+            db, workspace_id=workspace.id, workflow_id=workflow.id
+        )
+        >= workflow.rate_limit_per_hour
+    ):
+        return _record_blocked_execution(
+            db,
+            workspace=workspace,
+            workflow=workflow,
+            account=account,
+            idempotency_key=request.idempotency_key,
+            trigger_payload=safe_trigger,
+            status_name="blocked_rate_limited",
+            audit_action="execution.blocked_rate_limited",
+            reason="Execution blocked: workflow hourly rate limit exceeded.",
+            now=now,
+        )
+
+    # Atomically claim the idempotency slot before executing any action
+    execution = AutomationExecution(
+        workspace_id=workspace.id,
+        workflow_id=workflow.id,
+        idempotency_key=request.idempotency_key,
+        status="running",
+        attempt_count=0,
+        trigger_payload=safe_trigger,
+        result_payload={},
+        error_message=None,
+    )
+    try:
+        with db.begin_nested():
+            db.add(execution)
+            db.flush()
+    except IntegrityError:
+        winner = db.scalar(
+            select(AutomationExecution).where(
+                AutomationExecution.workspace_id == workspace.id,
+                AutomationExecution.workflow_id == workflow.id,
+                AutomationExecution.idempotency_key == request.idempotency_key,
+            )
+        )
+        if winner is not None:
+            return winner
+        raise
 
     attempts = 0
     max_attempts = 1 + max(0, workflow.max_retries)
@@ -335,26 +459,20 @@ def execute_workflow(
             continue
         try:
             result_payload = _run_controlled_action(
-                db, workspace, workflow, request.trigger_payload
+                db, workspace, workflow, safe_trigger
             )
             final_status = "succeeded"
             last_error = None
             break
-        except Exception as exc:
-            last_error = str(exc)
+        except Exception:
+            last_error = "Controlled action execution failed"
 
-    execution = AutomationExecution(
-        workspace_id=workspace.id,
-        workflow_id=workflow.id,
-        idempotency_key=request.idempotency_key,
-        status=final_status,
-        attempt_count=attempts,
-        trigger_payload=request.trigger_payload,
-        result_payload=result_payload,
-        error_message=last_error,
-        completed_at=datetime.now(timezone.utc),
-    )
-    db.add(execution)
+    execution.status = final_status
+    execution.attempt_count = attempts
+    execution.result_payload = result_payload
+    execution.error_message = last_error
+    execution.completed_at = datetime.now(timezone.utc)
+
     record_audit_event(
         db,
         workspace_id=workspace.id,
@@ -368,6 +486,60 @@ def execute_workflow(
             "attempt_count": attempts,
             "error": last_error,
         },
+    )
+    db.flush()
+    return execution
+
+
+def _record_blocked_execution(
+    db: Session,
+    *,
+    workspace: Workspace,
+    workflow: AutomationWorkflow,
+    account: PlatformAccount,
+    idempotency_key: str,
+    trigger_payload: dict[str, Any],
+    status_name: str,
+    audit_action: str,
+    reason: str,
+    now: datetime,
+) -> AutomationExecution:
+    execution = AutomationExecution(
+        workspace_id=workspace.id,
+        workflow_id=workflow.id,
+        idempotency_key=idempotency_key,
+        status=status_name,
+        attempt_count=0,
+        trigger_payload=trigger_payload,
+        result_payload={},
+        error_message=reason,
+        completed_at=now,
+    )
+    try:
+        with db.begin_nested():
+            db.add(execution)
+            db.flush()
+    except IntegrityError:
+        existing = db.scalar(
+            select(AutomationExecution).where(
+                AutomationExecution.workspace_id == workspace.id,
+                AutomationExecution.workflow_id == workflow.id,
+                AutomationExecution.idempotency_key == idempotency_key,
+            )
+        )
+        if existing is not None:
+            return existing
+        raise
+
+    record_audit_event(
+        db,
+        workspace_id=workspace.id,
+        actor=account,
+        action=audit_action,
+        resource_type="automation_workflow",
+        resource_id=str(workflow.id),
+        outcome="blocked",
+        details={"idempotency_key": idempotency_key},
     )
     db.flush()
     return execution

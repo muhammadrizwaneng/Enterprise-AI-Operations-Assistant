@@ -7,7 +7,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile, status
 from fastapi.responses import HTMLResponse, PlainTextResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import select
@@ -21,6 +21,7 @@ from app.models.platform import (
     DataImportJob,
     IntegrationConnection,
     PlatformAccount,
+    TenantDocument,
     Workspace,
 )
 from app.schemas.operations import (
@@ -56,6 +57,7 @@ from app.services.auth_service import (
     get_current_account,
     record_audit_event,
     require_workspace_access,
+    sanitize_sensitive_dict,
 )
 from app.services.automation_service import (
     approve_or_reject_workflow,
@@ -67,6 +69,8 @@ from app.services.automation_service import (
     pause_or_kill_workflow,
 )
 from app.services.data_import_service import (
+    MAX_IMPORT_BYTES,
+    ImportValidationError,
     commit_tabular_import,
     load_synthetic_demo_data,
     preview_upload,
@@ -90,6 +94,25 @@ def _get_workspace_or_404(db: Session, workspace_id: UUID) -> Workspace:
     return workspace
 
 
+async def _read_bounded_upload(file: UploadFile, *, max_bytes: int = MAX_IMPORT_BYTES) -> bytes:
+    """Read upload in bounded chunks to prevent memory exhaustion on oversized files."""
+    chunks: list[bytes] = []
+    total = 0
+    chunk_size = 256 * 1024
+    while True:
+        chunk = await file.read(chunk_size)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_bytes:
+            raise HTTPException(
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                detail=f"Uploaded file exceeds maximum allowed size of {max_bytes // (1024 * 1024)} MB.",
+            )
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
 # --- Platform UI ---
 @router.get("/platform", response_class=HTMLResponse, tags=["platform-ui"])
 def platform_ui(request: Request) -> HTMLResponse:
@@ -109,20 +132,22 @@ async def preview_data_import(
     account: PlatformAccount = Depends(get_current_account),
     db: Session = Depends(get_db),
 ) -> ImportPreviewResponse:
-    """Preview an uploaded CSV or Excel file and suggest column mappings."""
+    """Preview an uploaded CSV or Excel file with PHI/PII redaction and column suggestions."""
     require_workspace_access(
         db, workspace_id=workspace_id, account=account, min_role="member"
     )
     workspace = _get_workspace_or_404(db, workspace_id)
-    raw_bytes = await file.read()
+    raw_bytes = await _read_bounded_upload(file)
     try:
         return preview_upload(
             file.filename or "upload.csv",
             raw_bytes,
             industry=workspace.industry,
         )
+    except ImportValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
-        raise HTTPException(status_code=400, detail=f"Failed to parse file: {exc}") from exc
+        raise HTTPException(status_code=400, detail="Failed to parse uploaded file.") from exc
 
 
 @router.post(
@@ -147,14 +172,17 @@ async def commit_data_import(
     if column_mapping_json:
         try:
             parsed = json.loads(column_mapping_json)
-            if isinstance(parsed, dict):
-                mapping = {str(k): str(v) for k, v in parsed.items()}
+            if not isinstance(parsed, dict):
+                raise HTTPException(
+                    status_code=400, detail="column_mapping_json must be a JSON object"
+                )
+            mapping = {str(k): str(v) for k, v in parsed.items()}
         except json.JSONDecodeError as exc:
             raise HTTPException(
                 status_code=400, detail="Invalid column_mapping_json"
             ) from exc
 
-    raw_bytes = await file.read()
+    raw_bytes = await _read_bounded_upload(file)
     try:
         job, rejected = commit_tabular_import(
             db,
@@ -165,8 +193,12 @@ async def commit_data_import(
             entity_type=entity_type,
             column_mapping=mapping,
         )
+    except ImportValidationError as exc:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
-        raise HTTPException(status_code=400, detail=f"Import failed: {exc}") from exc
+        db.rollback()
+        raise HTTPException(status_code=400, detail="Import failed due to invalid file structure.") from exc
 
     record_audit_event(
         db,
@@ -179,6 +211,7 @@ async def commit_data_import(
             "filename": job.filename,
             "accepted": job.accepted_rows,
             "rejected": job.rejected_rows,
+            "phi_detected": job.phi_detected,
         },
     )
     db.commit()
@@ -260,7 +293,7 @@ def list_integrations(
     account: PlatformAccount = Depends(get_current_account),
     db: Session = Depends(get_db),
 ) -> list[IntegrationOut]:
-    """List connected or mock integrations for this workspace."""
+    """List registered or mock integration metadata for this workspace."""
     require_workspace_access(
         db, workspace_id=workspace_id, account=account, min_role="member"
     )
@@ -285,7 +318,7 @@ def upsert_integration(
     account: PlatformAccount = Depends(get_current_account),
     db: Session = Depends(get_db),
 ) -> IntegrationOut:
-    """Connect or update an integration with explicit owner authorization."""
+    """Register or update integration metadata with recursive secret redaction."""
     require_workspace_access(
         db, workspace_id=workspace_id, account=account, min_role="admin"
     )
@@ -302,11 +335,9 @@ def upsert_integration(
             IntegrationConnection.provider_key == payload.provider_key.strip().lower(),
         )
     )
-    sanitized_config = {
-        k: v
-        for k, v in payload.config.items()
-        if not any(s in k.lower() for s in ("secret", "password", "token", "api_key"))
-    }
+    sanitized_config = sanitize_sensitive_dict(payload.config)
+    if not isinstance(sanitized_config, dict):
+        sanitized_config = {}
     now = datetime.now(timezone.utc)
     if existing is not None:
         existing.display_name = payload.display_name.strip()
@@ -483,6 +514,42 @@ def export_report(
     )
 
 
+@router.delete(
+    "/api/reports/{workspace_id}/{report_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    tags=["reports"],
+)
+def delete_report(
+    workspace_id: UUID,
+    report_id: UUID,
+    account: PlatformAccount = Depends(get_current_account),
+    db: Session = Depends(get_db),
+) -> Response:
+    """Delete a saved report strictly within the caller's workspace (admin+ only)."""
+    require_workspace_access(
+        db, workspace_id=workspace_id, account=account, min_role="admin"
+    )
+    report = db.scalar(
+        select(AnalysisReport).where(
+            AnalysisReport.id == report_id,
+            AnalysisReport.workspace_id == workspace_id,
+        )
+    )
+    if report is None:
+        raise HTTPException(status_code=404, detail="Report not found in this workspace")
+    db.delete(report)
+    record_audit_event(
+        db,
+        workspace_id=workspace_id,
+        actor=account,
+        action="analysis_report.deleted",
+        resource_type="analysis_report",
+        resource_id=str(report_id),
+    )
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 # --- /api/documents (Tenant-scoped RAG) ---
 @router.post(
     "/api/documents/{workspace_id}/ingest",
@@ -538,6 +605,42 @@ def list_documents(
     return [TenantDocOut.model_validate(d) for d in docs]
 
 
+@router.delete(
+    "/api/documents/{workspace_id}/{document_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    tags=["documents"],
+)
+def delete_document(
+    workspace_id: UUID,
+    document_id: UUID,
+    account: PlatformAccount = Depends(get_current_account),
+    db: Session = Depends(get_db),
+) -> Response:
+    """Delete a workspace document strictly within the caller's workspace (admin+ only)."""
+    require_workspace_access(
+        db, workspace_id=workspace_id, account=account, min_role="admin"
+    )
+    doc = db.scalar(
+        select(TenantDocument).where(
+            TenantDocument.id == document_id,
+            TenantDocument.workspace_id == workspace_id,
+        )
+    )
+    if doc is None:
+        raise HTTPException(status_code=404, detail="Document not found in this workspace")
+    db.delete(doc)
+    record_audit_event(
+        db,
+        workspace_id=workspace_id,
+        actor=account,
+        action="document.deleted",
+        resource_type="tenant_document",
+        resource_id=str(document_id),
+    )
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @router.post(
     "/api/documents/{workspace_id}/ask",
     response_model=TenantRagAskResponse,
@@ -572,7 +675,7 @@ def ask_documents(
     tags=["automation"],
 )
 def get_automation_templates() -> list[AutomationTemplateOut]:
-    """List controlled automation templates."""
+    """List controlled internal automation templates."""
     return list_automation_templates()
 
 
@@ -636,8 +739,8 @@ def approve_workflow_route(
     account: PlatformAccount = Depends(get_current_account),
     db: Session = Depends(get_db),
 ) -> AutomationWorkflowOut:
-    """Owner/admin approves or rejects a drafted workflow."""
-    require_workspace_access(
+    """Admin/owner approves or rejects a drafted workflow (owner required for high-risk templates)."""
+    actor_membership = require_workspace_access(
         db, workspace_id=workspace_id, account=account, min_role="admin"
     )
     workspace = _get_workspace_or_404(db, workspace_id)
@@ -649,6 +752,7 @@ def approve_workflow_route(
         workspace=workspace,
         workflow=wf,
         account=account,
+        actor_membership=actor_membership,
         decision=payload.decision,
         note=payload.note,
     )
@@ -726,9 +830,9 @@ def run_workflow_route(
     account: PlatformAccount = Depends(get_current_account),
     db: Session = Depends(get_db),
 ) -> AutomationExecutionOut:
-    """Run an automation workflow with approval gate, kill-switch check, idempotency, and retries."""
+    """Execute an approved workflow (admin/owner only) with idempotency, rate limits, and retries."""
     require_workspace_access(
-        db, workspace_id=workspace_id, account=account, min_role="member"
+        db, workspace_id=workspace_id, account=account, min_role="admin"
     )
     workspace = _get_workspace_or_404(db, workspace_id)
     wf = get_workspace_workflow_or_404(

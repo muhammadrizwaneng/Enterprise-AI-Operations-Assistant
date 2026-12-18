@@ -7,7 +7,7 @@ import uuid
 from datetime import datetime, timezone
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -31,13 +31,16 @@ from app.schemas.auth_workspace import (
     WorkspaceCreateRequest,
     WorkspaceMemberOut,
     WorkspaceMemberRequest,
+    WorkspaceMemberRoleUpdateRequest,
     WorkspaceOut,
 )
 from app.services.auth_service import (
+    assign_workspace_member_role,
     create_access_token,
     get_current_account,
     hash_password,
     record_audit_event,
+    remove_workspace_member,
     require_workspace_access,
     verify_password,
 )
@@ -97,6 +100,15 @@ def register(
         password_hash=hash_password(payload.password),
     )
     db.add(account)
+    db.flush()
+    record_audit_event(
+        db,
+        workspace_id=None,
+        actor=account,
+        action="auth.register",
+        resource_type="platform_account",
+        resource_id=str(account.id),
+    )
     db.commit()
     db.refresh(account)
 
@@ -119,15 +131,46 @@ def login(
         select(PlatformAccount).where(PlatformAccount.email == email_norm)
     )
     if account is None or not verify_password(payload.password, account.password_hash):
+        record_audit_event(
+            db,
+            workspace_id=None,
+            actor=None,
+            actor_email_override=email_norm,
+            action="auth.login_failed",
+            resource_type="platform_account",
+            resource_id=str(account.id) if account else None,
+            outcome="failed",
+        )
+        db.commit()
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password",
         )
     if not account.is_active:
+        record_audit_event(
+            db,
+            workspace_id=None,
+            actor=account,
+            action="auth.login_disabled",
+            resource_type="platform_account",
+            resource_id=str(account.id),
+            outcome="denied",
+        )
+        db.commit()
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Account is disabled",
         )
+
+    record_audit_event(
+        db,
+        workspace_id=None,
+        actor=account,
+        action="auth.login_success",
+        resource_type="platform_account",
+        resource_id=str(account.id),
+    )
+    db.commit()
 
     token, expires_at = create_access_token(account.id, account.email)
     return AuthTokenResponse(
@@ -253,8 +296,8 @@ def add_workspace_member(
     account: PlatformAccount = Depends(get_current_account),
     db: Session = Depends(get_db),
 ) -> WorkspaceMemberOut:
-    """Owner or admin adds/updates a member's workspace role."""
-    require_workspace_access(
+    """Add or update a member's workspace role with owner-only elevation protection."""
+    actor_membership = require_workspace_access(
         db, workspace_id=workspace_id, account=account, min_role="admin"
     )
     _get_workspace_or_404(db, workspace_id)
@@ -267,31 +310,13 @@ def add_workspace_member(
     if target_account is None:
         raise HTTPException(status_code=404, detail="Target account not found")
 
-    existing = db.scalar(
-        select(WorkspaceMembership).where(
-            WorkspaceMembership.workspace_id == workspace_id,
-            WorkspaceMembership.account_id == target_account.id,
-        )
-    )
-    if existing is not None:
-        existing.role = payload.role
-        membership = existing
-    else:
-        membership = WorkspaceMembership(
-            workspace_id=workspace_id,
-            account_id=target_account.id,
-            role=payload.role,
-        )
-        db.add(membership)
-
-    record_audit_event(
+    membership = assign_workspace_member_role(
         db,
         workspace_id=workspace_id,
         actor=account,
-        action="workspace.member_assigned",
-        resource_type="workspace_membership",
-        resource_id=str(target_account.id),
-        details={"email": target_account.email, "role": payload.role},
+        actor_membership=actor_membership,
+        target_account=target_account,
+        new_role=payload.role,
     )
     db.commit()
     db.refresh(membership)
@@ -304,6 +329,85 @@ def add_workspace_member(
         role=membership.role,
         created_at=membership.created_at,
     )
+
+
+@router.patch(
+    "/api/workspaces/{workspace_id}/members/{target_account_id}",
+    response_model=WorkspaceMemberOut,
+    tags=["workspaces"],
+)
+def update_workspace_member_role(
+    workspace_id: UUID,
+    target_account_id: UUID,
+    payload: WorkspaceMemberRoleUpdateRequest,
+    account: PlatformAccount = Depends(get_current_account),
+    db: Session = Depends(get_db),
+) -> WorkspaceMemberOut:
+    """Update an existing workspace member's role with strict RBAC and last-owner checks."""
+    actor_membership = require_workspace_access(
+        db, workspace_id=workspace_id, account=account, min_role="admin"
+    )
+    _get_workspace_or_404(db, workspace_id)
+
+    target_account = db.get(PlatformAccount, target_account_id)
+    if target_account is None:
+        raise HTTPException(status_code=404, detail="Target account not found")
+
+    existing = db.scalar(
+        select(WorkspaceMembership).where(
+            WorkspaceMembership.workspace_id == workspace_id,
+            WorkspaceMembership.account_id == target_account_id,
+        )
+    )
+    if existing is None:
+        raise HTTPException(status_code=404, detail="Workspace membership not found")
+
+    membership = assign_workspace_member_role(
+        db,
+        workspace_id=workspace_id,
+        actor=account,
+        actor_membership=actor_membership,
+        target_account=target_account,
+        new_role=payload.role,
+    )
+    db.commit()
+    db.refresh(membership)
+
+    return WorkspaceMemberOut(
+        id=membership.id,
+        account_id=target_account.id,
+        email=target_account.email,
+        full_name=target_account.full_name,
+        role=membership.role,
+        created_at=membership.created_at,
+    )
+
+
+@router.delete(
+    "/api/workspaces/{workspace_id}/members/{target_account_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    tags=["workspaces"],
+)
+def delete_workspace_member(
+    workspace_id: UUID,
+    target_account_id: UUID,
+    account: PlatformAccount = Depends(get_current_account),
+    db: Session = Depends(get_db),
+) -> Response:
+    """Remove a workspace member while enforcing owner-only and last-owner rules."""
+    actor_membership = require_workspace_access(
+        db, workspace_id=workspace_id, account=account, min_role="admin"
+    )
+    _get_workspace_or_404(db, workspace_id)
+    remove_workspace_member(
+        db,
+        workspace_id=workspace_id,
+        actor=account,
+        actor_membership=actor_membership,
+        target_account_id=target_account_id,
+    )
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get(
@@ -348,7 +452,7 @@ def list_audit_logs(
     account: PlatformAccount = Depends(get_current_account),
     db: Session = Depends(get_db),
 ) -> list[AuditLogOut]:
-    """List immutable audit events for the workspace."""
+    """List append-only audit events for the workspace."""
     require_workspace_access(
         db, workspace_id=workspace_id, account=account, min_role="member"
     )

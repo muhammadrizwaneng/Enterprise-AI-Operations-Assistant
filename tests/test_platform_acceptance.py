@@ -210,7 +210,10 @@ def test_integrations_consent_and_secret_stripping(platform_client: TestClient):
         },
     )
     assert ok.status_code == 200, ok.text
-    assert ok.json()["config"] == {"shop_domain": "demo.myshopify.com"}
+    assert ok.json()["config"] == {
+        "shop_domain": "demo.myshopify.com",
+        "api_key": "[REDACTED]",
+    }
 
     defs = platform_client.get(f"/api/analytics/{ws_id}/definitions", headers=headers)
     assert defs.status_code == 200
