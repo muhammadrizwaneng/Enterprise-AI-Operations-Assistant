@@ -19,6 +19,7 @@ from app.models.platform import (
     AutomationExecution,
     AutomationWorkflow,
     DataImportJob,
+    InboundWebhookEvent,
     IntegrationConnection,
     PlatformAccount,
     TenantDocument,
@@ -36,6 +37,10 @@ from app.schemas.operations import (
     ExecutionRunRequest,
     ImportCommitResponse,
     ImportPreviewResponse,
+    InboundWebhookEventOut,
+    InboundWebhookIngestResponse,
+    InboundWebhookOut,
+    InboundWebhookUpsertRequest,
     IntegrationOut,
     IntegrationCredentialsUpsertRequest,
     IntegrationUpsertRequest,
@@ -94,6 +99,14 @@ from app.services.webhook_connector_service import (
     WebhookSecurityError,
     WebhookValidationError,
     upsert_webhook_integration,
+)
+from app.services.inbound_webhook_service import (
+    INBOUND_WEBHOOK_PROVIDER_KEY,
+    MAX_INBOUND_WEBHOOK_BYTES,
+    InboundWebhookValidationError,
+    ingest_inbound_webhook,
+    process_inbound_webhook_event,
+    upsert_inbound_webhook_integration,
 )
 
 router = APIRouter()
@@ -482,6 +495,245 @@ def list_webhook_deliveries_route(
         ).all()
     )
     return [WebhookDeliveryOut.model_validate(r) for r in rows]
+
+
+# --- Inbound Webhooks (Phase 3.2) ---
+def _to_inbound_webhook_out(conn: IntegrationConnection) -> InboundWebhookOut:
+    cfg = conn.config or {}
+    endpoint_id = str(cfg.get("endpoint_id") or "")
+    return InboundWebhookOut(
+        id=conn.id,
+        workspace_id=conn.workspace_id,
+        provider_key=conn.provider_key,
+        display_name=conn.display_name,
+        status=conn.status,
+        consent_granted=conn.consent_granted,
+        endpoint_id=endpoint_id,
+        ingest_path=f"/api/webhooks/inbound/{endpoint_id}",
+        allowed_events=list(cfg.get("allowed_events") or []),
+        replay_window_seconds=int(cfg.get("replay_window_seconds") or 300),
+        event_workflow_map=dict(cfg.get("event_workflow_map") or {}),
+        has_signing_secret=bool(conn.encrypted_credentials),
+        credential_key_version=conn.credential_key_version,
+        credentials_updated_at=conn.credentials_updated_at,
+        last_synced_at=conn.last_synced_at,
+        created_at=conn.created_at,
+    )
+
+
+@router.get(
+    "/api/integrations/{workspace_id}/inbound-webhooks",
+    response_model=InboundWebhookOut,
+    tags=["integrations"],
+)
+def get_inbound_webhook_integration(
+    workspace_id: UUID,
+    account: PlatformAccount = Depends(get_current_account),
+    db: Session = Depends(get_db),
+) -> InboundWebhookOut:
+    """Retrieve workspace inbound webhook configuration without exposing signing secrets."""
+    require_workspace_access(
+        db, workspace_id=workspace_id, account=account, min_role="member"
+    )
+    conn = db.scalar(
+        select(IntegrationConnection).where(
+            IntegrationConnection.workspace_id == workspace_id,
+            IntegrationConnection.provider_key == INBOUND_WEBHOOK_PROVIDER_KEY,
+        )
+    )
+    if conn is None:
+        raise HTTPException(status_code=404, detail="Inbound webhook integration not configured")
+    return _to_inbound_webhook_out(conn)
+
+
+@router.put(
+    "/api/integrations/{workspace_id}/inbound-webhooks",
+    response_model=InboundWebhookOut,
+    tags=["integrations"],
+)
+def upsert_inbound_webhook_integration_route(
+    workspace_id: UUID,
+    payload: InboundWebhookUpsertRequest,
+    account: PlatformAccount = Depends(get_current_account),
+    db: Session = Depends(get_db),
+) -> InboundWebhookOut:
+    """Create or update inbound webhook integration (admin/owner only)."""
+    require_workspace_access(
+        db, workspace_id=workspace_id, account=account, min_role="admin"
+    )
+    _get_workspace_or_404(db, workspace_id)
+    try:
+        conn = upsert_inbound_webhook_integration(
+            db,
+            workspace_id=workspace_id,
+            actor=account,
+            allowed_events=payload.allowed_events,
+            consent_granted=payload.consent_granted,
+            replay_window_seconds=payload.replay_window_seconds,
+            event_workflow_map=payload.event_workflow_map,
+            signing_secret=payload.signing_secret,
+            rotate_endpoint_id=payload.rotate_endpoint_id,
+            display_name=payload.display_name,
+        )
+    except InboundWebhookValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except CredentialEncryptionError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    db.commit()
+    db.refresh(conn)
+    return _to_inbound_webhook_out(conn)
+
+
+@router.delete(
+    "/api/integrations/{workspace_id}/inbound-webhooks",
+    status_code=status.HTTP_204_NO_CONTENT,
+    tags=["integrations"],
+)
+def delete_inbound_webhook_integration_route(
+    workspace_id: UUID,
+    account: PlatformAccount = Depends(get_current_account),
+    db: Session = Depends(get_db),
+) -> Response:
+    """Delete inbound webhook integration and its encrypted signing secret (admin/owner only)."""
+    require_workspace_access(
+        db, workspace_id=workspace_id, account=account, min_role="admin"
+    )
+    _get_workspace_or_404(db, workspace_id)
+    conn = db.scalar(
+        select(IntegrationConnection).where(
+            IntegrationConnection.workspace_id == workspace_id,
+            IntegrationConnection.provider_key == INBOUND_WEBHOOK_PROVIDER_KEY,
+        )
+    )
+    if conn is None:
+        raise HTTPException(status_code=404, detail="Inbound webhook integration not configured")
+
+    db.delete(conn)
+    record_audit_event(
+        db,
+        workspace_id=workspace_id,
+        actor=account,
+        action="integration.inbound_webhook_deleted",
+        resource_type="integration",
+        resource_id=INBOUND_WEBHOOK_PROVIDER_KEY,
+        details={},
+    )
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get(
+    "/api/integrations/{workspace_id}/inbound-webhooks/events",
+    response_model=list[InboundWebhookEventOut],
+    tags=["integrations"],
+)
+def list_inbound_webhook_events_route(
+    workspace_id: UUID,
+    account: PlatformAccount = Depends(get_current_account),
+    db: Session = Depends(get_db),
+) -> list[InboundWebhookEventOut]:
+    """List durable inbound webhook events for this workspace."""
+    require_workspace_access(
+        db, workspace_id=workspace_id, account=account, min_role="member"
+    )
+    rows = list(
+        db.scalars(
+            select(InboundWebhookEvent)
+            .where(InboundWebhookEvent.workspace_id == workspace_id)
+            .order_by(InboundWebhookEvent.received_at.desc())
+            .limit(100)
+        ).all()
+    )
+    return [InboundWebhookEventOut.model_validate(r) for r in rows]
+
+
+@router.post(
+    "/api/integrations/{workspace_id}/inbound-webhooks/events/{event_id}/retry",
+    response_model=InboundWebhookEventOut,
+    tags=["integrations"],
+)
+def retry_inbound_webhook_event_route(
+    workspace_id: UUID,
+    event_id: UUID,
+    account: PlatformAccount = Depends(get_current_account),
+    db: Session = Depends(get_db),
+) -> InboundWebhookEventOut:
+    """Safely retry a failed inbound webhook event (admin/owner only)."""
+    require_workspace_access(
+        db, workspace_id=workspace_id, account=account, min_role="admin"
+    )
+    event = db.scalar(
+        select(InboundWebhookEvent).where(
+            InboundWebhookEvent.id == event_id,
+            InboundWebhookEvent.workspace_id == workspace_id,
+        )
+    )
+    if event is None:
+        raise HTTPException(status_code=404, detail="Inbound webhook event not found")
+    if event.status != "failed":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Only failed inbound webhook events can be retried (current status: '{event.status}').",
+        )
+
+    conn = db.scalar(
+        select(IntegrationConnection).where(
+            IntegrationConnection.workspace_id == workspace_id,
+            IntegrationConnection.provider_key == INBOUND_WEBHOOK_PROVIDER_KEY,
+        )
+    )
+    event.attempt_count = (event.attempt_count or 1) + 1
+    process_inbound_webhook_event(db, event=event, integration=conn, actor=account)
+    db.commit()
+    db.refresh(event)
+    return InboundWebhookEventOut.model_validate(event)
+
+
+@router.post(
+    "/api/webhooks/inbound/{endpoint_id}",
+    response_model=InboundWebhookIngestResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    tags=["webhooks"],
+)
+async def receive_inbound_webhook_route(
+    endpoint_id: str,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> InboundWebhookIngestResponse:
+    """Receive, verify (HMAC-SHA256), persist, and process a signed inbound webhook event."""
+    content_length_hdr = request.headers.get("content-length")
+    if content_length_hdr is not None:
+        try:
+            if int(content_length_hdr) > MAX_INBOUND_WEBHOOK_BYTES:
+                raise HTTPException(
+                    status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                    detail="Webhook payload exceeds maximum allowed size.",
+                )
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid Content-Length header.",
+            ) from exc
+
+    raw_body = await request.body()
+    event = ingest_inbound_webhook(
+        db,
+        endpoint_id=endpoint_id,
+        content_type=request.headers.get("content-type"),
+        raw_body=raw_body,
+        signature_header=request.headers.get("x-novaforge-signature-256"),
+        timestamp_header=request.headers.get("x-novaforge-timestamp"),
+        delivery_id=request.headers.get("x-novaforge-delivery-id"),
+        event_type=request.headers.get("x-novaforge-event"),
+    )
+    return InboundWebhookIngestResponse(
+        accepted=True,
+        event_id=event.id,
+        delivery_id=event.delivery_id,
+        event_type=event.event_type,
+        status=event.status,
+    )
 
 
 @router.get(

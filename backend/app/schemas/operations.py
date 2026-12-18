@@ -366,3 +366,69 @@ class WebhookDeliveryOut(BaseModel):
     error_message: str | None
     created_at: datetime
     completed_at: datetime | None
+
+
+# --- Inbound Webhooks (Phase 3.2) ---
+class InboundWebhookUpsertRequest(BaseModel):
+    allowed_events: list[str] = Field(..., min_length=1)
+    consent_granted: bool = True
+    replay_window_seconds: int = Field(default=300, ge=30, le=900)
+    event_workflow_map: dict[str, UUID] = Field(default_factory=dict)
+    display_name: str = Field(
+        default="Inbound Webhook Receiver", min_length=2, max_length=120
+    )
+    signing_secret: str | None = Field(
+        default=None,
+        min_length=16,
+        max_length=256,
+        description="Required on initial creation; omit on update to preserve existing encrypted secret.",
+    )
+    rotate_endpoint_id: bool = False
+
+
+class InboundWebhookOut(BaseModel):
+    id: UUID
+    workspace_id: UUID
+    provider_key: str
+    display_name: str
+    status: str
+    consent_granted: bool
+    endpoint_id: str
+    ingest_path: str
+    allowed_events: list[str]
+    replay_window_seconds: int
+    event_workflow_map: dict[str, str]
+    has_signing_secret: bool
+    credential_key_version: str | None = None
+    credentials_updated_at: datetime | None = None
+    last_synced_at: datetime | None = None
+    created_at: datetime
+
+
+class InboundWebhookEventOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    workspace_id: UUID
+    integration_id: UUID | None
+    endpoint_id: str
+    delivery_id: str
+    event_type: str
+    idempotency_key: str
+    status: str
+    payload_sanitized: dict[str, Any]
+    payload_sha256: str
+    workflow_id: UUID | None
+    execution_id: UUID | None
+    attempt_count: int
+    error_message: str | None
+    received_at: datetime
+    processed_at: datetime | None
+
+
+class InboundWebhookIngestResponse(BaseModel):
+    accepted: bool = True
+    event_id: UUID
+    delivery_id: str
+    event_type: str
+    status: str
