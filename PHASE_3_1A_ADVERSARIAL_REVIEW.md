@@ -1,55 +1,60 @@
 # Phase 3.1A — Independent Adversarial Security Review
 
 **Target:** Encrypted Integration Vault (Phase 3.1A)  
-**Review Mode:** Read-only independent audit followed by approved remediation  
-**Initial Verdict:** Not ready — security issues remain  
-**Post-Remediation Status:** **High & Medium findings remediated and verified against PostgreSQL (ready for final review before commit)**
+**Branch:** `phase-3.1a-encrypted-integration-vault`  
+**Initial Pre-Remediation Verdict:** Not ready — security issues remain  
+**Final Post-Remediation Verdict:** **Verified and ready to commit**
 
 ---
 
-## Executive Summary
+## Part 1 — Final Post-Remediation Verification & Evidence
 
-Phase 3.1A implements an AES-256-GCM credential vault (`credential_vault_service.py`) with tenant- and provider-bound Associated Authenticated Data (AAD), RBAC-gated CRUD endpoints in `platform_ops.py`, PostgreSQL migration `004_integration_encrypted_credentials.sql`, and three tests in `tests/test_phase3_1a_vault_pg.py` (all 3 passed when executed against local PostgreSQL).
+All High, Medium, and test-coverage findings identified during the initial adversarial review have been remediated and independently verified against the actual source code and live PostgreSQL test suite.
 
-However, **three blocking issues** and several defense-in-depth gaps prevent this change from being ready to commit:
+### Final Findings Disposition Table
 
-1. **High:** `cryptography==51.0.1` is installed in `.venv` but **omitted from `backend/requirements.txt`**, causing guaranteed `ModuleNotFoundError` in any clean deployment.
-2. **High:** `validate_runtime_security()` calls `validate_encryption_config(active, require_key=False)`, allowing **production startup to succeed without `INTEGRATION_ENCRYPTION_KEY`** (contradicting `.env.example` and deferring failure to runtime HTTP 500s).
-3. **Medium:** `decrypt_credentials()` does not validate nonce length or GCM tag length before calling `AESGCM.decrypt()`, allowing malformed envelopes (e.g., empty nonce) to raise an **unhandled `ValueError`** instead of `CredentialEncryptionError`, and `INTEGRATION_ENCRYPTION_KEY_VERSION` is not validated against delimiter characters (`:`, `.`) or the `VARCHAR(20)` column limit.
-
----
-
-## Findings Summary
-
-| ID | Severity | Area | Title | Status |
+| ID | Severity | Area | Title | Final Status |
 |---|---|---|---|---|
 | F-01 | High | Dependencies | `cryptography==51.0.1` missing from `backend/requirements.txt` | **Remediated** |
 | F-02 | High | Configuration | Production startup succeeds without `INTEGRATION_ENCRYPTION_KEY` | **Remediated** |
 | F-03 | Medium | Cryptography | Unvalidated nonce/ciphertext length in `decrypt_credentials()` can raise unhandled `ValueError` | **Remediated** |
 | F-04 | Medium | Configuration / Crypto | `INTEGRATION_ENCRYPTION_KEY_VERSION` lacks format/length validation and active-version enforcement | **Remediated** |
-| F-05 | Low | Database / Migration | No DB `CHECK` constraint linking `encrypted_credentials`, `credential_key_version`, and `credentials_updated_at` | Deferred (non-blocking) |
-| F-06 | Low | API / Updates | `PUT` replaces entire credential object; partial updates overwrite omitted keys | Documented |
+| F-05 | Low | Database / Migration | No DB `CHECK` constraint linking `encrypted_credentials`, `credential_key_version`, and `credentials_updated_at` | Deferred (non-blocking follow-up) |
+| F-06 | Low | API / Updates | `PUT` replaces entire credential object; partial updates overwrite omitted keys | Documented (non-blocking follow-up) |
 | F-07 | Low | Tests | Missing coverage for unique nonces, metadata-preserved updates, null legacy rows, and startup guard | **Remediated** |
 | F-08 | Informational | Cryptography / Ops | No key rotation / multi-key keyring support; changing active key renders existing credentials undecryptable | Documented limitation |
 | F-09 | Informational | Cryptography / Dev | Ephemeral dev key (`os.urandom(32)`) invalidates dev credentials on process restart | Expected dev behavior |
 
----
+### Final Remediation Verification Evidence
 
-## Remediation Verification Evidence
-
-- **F-01 (`backend/requirements.txt`):** Added `cryptography==51.0.1`. Verified `.venv/bin/python -m pip show cryptography` reports `Version: 51.0.1` and `credential_vault_service` imports cleanly.
+- **F-01 (`backend/requirements.txt`):** Pinned `cryptography==51.0.1`. Verified `.venv/bin/python -m pip show cryptography` reports `Version: 51.0.1` and `app.services.credential_vault_service` imports cleanly.
 - **F-02 (`backend/app/core/config.py`, `.env.example`, `tests/test_security_regression.py`):** Added `integration_vault_enabled: bool = True` (`INTEGRATION_VAULT_ENABLED=true`) and updated `validate_runtime_security()` to call `validate_encryption_config(active, require_key=bool(active.integration_vault_enabled))`. Verified in `test_missing_production_encryption_config_fails_safely`.
 - **F-03 (`backend/app/services/credential_vault_service.py`):** Updated `decrypt_credentials()` to enforce single `:` and `.` delimiters, canonical URL-safe base64 (`validate=True`), 12-byte nonce, `>= 16`-byte ciphertext+tag, and catch `(InvalidTag, ValueError)` as `CredentialEncryptionError`. Verified in `test_malformed_envelopes_nonces_and_key_versions_rejected`.
 - **F-04 (`backend/app/core/config.py`, `backend/app/services/credential_vault_service.py`):** Added `validate_encryption_key_version()` (`^[A-Za-z0-9_-]{1,20}$`) and enforced `key_version == active_version` in `decrypt_credentials()`. Verified in `test_aes256_gcm_round_trip_wrong_key_tamper_and_aad_isolation` and `test_malformed_envelopes_nonces_and_key_versions_rejected`.
-- **F-07 (`tests/test_phase3_1a_vault_pg.py`):** Expanded to 5 tests covering all 17 security scenarios.
-- **Regression Suites:**
+- **F-07 (`tests/test_phase3_1a_vault_pg.py`):** Expanded to 5 PostgreSQL-backed tests covering all 17 security scenarios (unique nonces, malformed envelopes/nonces/encodings, invalid/overlength key versions, production startup guard, cross-tenant and member RBAC denials, null legacy rows, and metadata-preserved updates).
+- **Final Regression Suites (PostgreSQL):**
   - `.venv/bin/pytest tests/test_phase3_1a_vault_pg.py -v` → `5 passed, 1 warning in 1.40s`
   - `.venv/bin/pytest tests/test_phase2_2_security_pg.py tests/test_security_regression.py -v` → `12 passed, 1 warning in 3.55s`
-  - `.venv/bin/pytest -q` → `207 passed, 1 warning in 5.38s`
+  - `.venv/bin/pytest -q` → `207 passed, 1 warning in 4.76s` (0 failed, 0 skipped, 0 errors)
 
 ---
 
-## Detailed Findings
+## Part 2 — Historical Pre-Remediation Adversarial Findings (Baseline Audit Snapshot)
+
+> [!NOTE]
+> The section below preserves the **original pre-remediation findings** recorded before fixes were applied, for audit traceability. All High, Medium, and test-coverage items below (`F-01`, `F-02`, `F-03`, `F-04`, `F-07`) have since been resolved and verified in Part 1.
+
+### Initial Pre-Remediation Executive Summary
+
+Phase 3.1A initially implemented an AES-256-GCM credential vault (`credential_vault_service.py`) with tenant- and provider-bound Associated Authenticated Data (AAD), RBAC-gated CRUD endpoints in `platform_ops.py`, PostgreSQL migration `004_integration_encrypted_credentials.sql`, and three tests in `tests/test_phase3_1a_vault_pg.py` (all 3 passed when executed against local PostgreSQL).
+
+At the time of the initial review, **three blocking issues** and several defense-in-depth gaps were identified:
+
+1. **High (now remediated):** `cryptography==51.0.1` was installed in `.venv` but **omitted from `backend/requirements.txt`**, causing guaranteed `ModuleNotFoundError` in any clean deployment.
+2. **High (now remediated):** `validate_runtime_security()` called `validate_encryption_config(active, require_key=False)`, allowing **production startup to succeed without `INTEGRATION_ENCRYPTION_KEY`** (contradicting `.env.example` and deferring failure to runtime HTTP 500s).
+3. **Medium (now remediated):** `decrypt_credentials()` did not validate nonce length or GCM tag length before calling `AESGCM.decrypt()`, allowing malformed envelopes (e.g., empty nonce) to raise an **unhandled `ValueError`** instead of `CredentialEncryptionError`, and `INTEGRATION_ENCRYPTION_KEY_VERSION` was not validated against delimiter characters (`:`, `.`) or the `VARCHAR(20)` column limit.
+
+### Historical Detailed Findings (Pre-Remediation)
 
 ### [F-01] High — `cryptography==51.0.1` Missing from Dependency Manifest
 
@@ -163,7 +168,7 @@ However, **three blocking issues** and several defense-in-depth gaps prevent thi
 
 ---
 
-## Verification Checklist by Review Area
+### Historical Pre-Remediation Verification Checklist (Baseline Snapshot)
 
 1. **Cryptographic Review:** AES-256-GCM via `cryptography.hazmat.primitives.ciphers.aead.AESGCM`, 12-byte `os.urandom(12)` nonce, tag verification via `InvalidTag`, 32-byte key parsing, `repr=False` on `Settings.integration_encryption_key`, and AAD binding `workspace_id:provider_key:key_version` are implemented. Gaps: F-03, F-04, F-08, F-09.
 2. **Tenant Isolation:** `list_integrations`, `get_integration_metadata`, `upsert_integration`, `create_integration_credentials`, `update_integration_credentials`, and `delete_integration_credentials` all enforce `require_workspace_access(..., min_role="member"|"admin")` and filter by `workspace_id` + `provider_key`. Workspace membership/owner mutations in `auth_service.py` use `with_for_update()` and prevent privilege escalation or last-owner removal; no API exposes credentials to any role.
