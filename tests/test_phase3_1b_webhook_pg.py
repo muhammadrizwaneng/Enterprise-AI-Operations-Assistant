@@ -6,9 +6,11 @@ import base64
 import json
 import os
 import socket
+import ssl
 import uuid
 from pathlib import Path
 
+import httpcore
 import httpx
 import pytest
 from fastapi.testclient import TestClient
@@ -37,6 +39,7 @@ from app.services.webhook_connector_service import (
     MAX_WEBHOOK_RESPONSE_BYTES,
     WebhookSecurityError,
     WebhookValidationError,
+    _send_signed_http_post,
     sign_webhook_payload,
     validate_subscribed_events,
     validate_webhook_url,
@@ -263,6 +266,130 @@ def test_ssrf_protections_and_event_validation(monkeypatch):
     # Unsupported event rejected
     with pytest.raises(WebhookValidationError):
         validate_subscribed_events(["arbitrary.evil_event"])
+
+    # Multiple DNS answers containing one private IP must be rejected
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda host, port, *a, **kw: [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443)),
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.0.0.5", 443)),
+        ],
+    )
+    with pytest.raises(WebhookSecurityError):
+        validate_webhook_url("https://dual-dns.example.com/hook", settings=prod_cfg)
+
+    # IPv4-mapped IPv6 and link-local destinations must remain blocked
+    for mapped_or_ll in (
+        "https://[::ffff:127.0.0.1]/hook",
+        "https://[::ffff:169.254.169.254]/hook",
+        "https://[fe80::1]/hook",
+        "https://169.254.169.254/latest/meta-data/",
+    ):
+        with pytest.raises(WebhookSecurityError):
+            validate_webhook_url(mapped_or_ll, settings=prod_cfg)
+
+
+def test_pinned_transport_prevents_dns_rebinding_and_preserves_tls_sni(monkeypatch):
+    prod_cfg = Settings(
+        _env_file=None,
+        app_env="production",
+        auth_secret_key="ProdSecretKeyWithHighEntropy1234567890",
+        database_url="postgresql+psycopg://svc:StrongPass@db:5432/ops",
+        integration_encryption_key=base64.urlsafe_b64encode(os.urandom(32)).decode("ascii"),
+    )
+
+    # Phase 1: DNS resolves to public IP during validate_webhook_url()
+    # Immediately afterward, simulate DNS rebinding to 127.0.0.1!
+    dns_calls = {"count": 0}
+
+    def _rebinding_getaddrinfo(host, port, *a, **kw):
+        dns_calls["count"] += 1
+        if dns_calls["count"] == 1:
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port or 443))]
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", port or 443))]
+
+    monkeypatch.setattr(socket, "getaddrinfo", _rebinding_getaddrinfo)
+
+    recorded: dict = {"connect_hosts": [], "sni_hostnames": [], "ssl_check_hostname": None, "ssl_verify_mode": None}
+
+    class _MockNetworkStream(httpcore.NetworkStream):
+        def __init__(self):
+            self._reads = [
+                b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok",
+                b"",
+            ]
+
+        def read(self, max_bytes: int, timeout: float | None = None) -> bytes:
+            return self._reads.pop(0) if self._reads else b""
+
+        def write(self, buffer: bytes, timeout: float | None = None) -> None:
+            recorded.setdefault("sent_bytes", b"")
+            recorded["sent_bytes"] += buffer
+
+        def close(self) -> None:
+            pass
+
+        def start_tls(
+            self,
+            ssl_context: ssl.SSLContext,
+            server_hostname: str | None = None,
+            timeout: float | None = None,
+        ) -> httpcore.NetworkStream:
+            recorded["sni_hostnames"].append(server_hostname)
+            recorded["ssl_check_hostname"] = ssl_context.check_hostname
+            recorded["ssl_verify_mode"] = ssl_context.verify_mode
+            return self
+
+        def get_extra_info(self, info: str):
+            return None
+
+    def _mock_super_connect_tcp(self, host, port, timeout=None, local_address=None, socket_options=None):
+        recorded["connect_hosts"].append((host, port))
+        return _MockNetworkStream()
+
+    monkeypatch.setattr(httpcore.SyncBackend, "connect_tcp", _mock_super_connect_tcp)
+
+    status_code, err = _send_signed_http_post(
+        "https://hooks.example.com/events",
+        body_bytes=b'{"ok":true}',
+        headers={"Content-Type": "application/json"},
+        settings=prod_cfg,
+    )
+    assert status_code == 200
+    assert err is None
+    # Socket connected strictly to the pre-validated public IP, NEVER 127.0.0.1 or hostname
+    assert recorded["connect_hosts"] == [("93.184.216.34", 443)]
+    # TLS SNI and full certificate/hostname verification preserved for original hostname
+    assert recorded["sni_hostnames"] == ["hooks.example.com"]
+    assert recorded["ssl_check_hostname"] is True
+    assert recorded["ssl_verify_mode"] == ssl.CERT_REQUIRED
+    # HTTP Host header preserved as original hostname
+    assert b"host: hooks.example.com\r\n" in recorded["sent_bytes"].lower()
+
+    # Redirect (302) to internal address is NOT followed
+    dns_calls["count"] = 0
+
+    class _RedirectStream(_MockNetworkStream):
+        def __init__(self):
+            self._reads = [
+                b"HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1/admin\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                b"",
+            ]
+
+    monkeypatch.setattr(
+        httpcore.SyncBackend,
+        "connect_tcp",
+        lambda self, host, port, **kw: _RedirectStream(),
+    )
+    redir_status, redir_err = _send_signed_http_post(
+        "https://hooks.example.com/events",
+        body_bytes=b'{"ok":true}',
+        headers={"Content-Type": "application/json"},
+        settings=prod_cfg,
+    )
+    assert redir_status == 302
+    assert redir_err == "Webhook redirect responses are not permitted."
 
 
 def test_webhook_config_rbac_isolation_and_secret_preservation(pg_webhook_env, monkeypatch):

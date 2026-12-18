@@ -9,7 +9,7 @@
 
 | ID | Severity | Area | Finding & Status |
 |---|---|---|---|
-| W-01 | Low | SSRF / DNS Rebinding | Pre-flight DNS validation (`validate_webhook_url`) runs immediately before `httpx.Client` without custom socket IP pinning. Documented operational requirement: enforce egress firewall/network policy blocking RFC1918/link-local in production. |
+| W-01 | High → **Remediated** | SSRF / DNS Rebinding | Pre-flight DNS validation was not bound to the actual TCP socket. **Remediated** via `PinnedPublicIPSyncBackend` (`httpcore.SyncBackend`) + `PinnedPublicIPTransport` (`httpx.HTTPTransport` + `httpcore.ConnectionPool`), pinning `connect_tcp()` to the pre-validated public IP while preserving `Host`, TLS SNI, and `verify=True` certificate verification. Mandatory production control: also enforce egress firewall/network policy blocking RFC1918 and link-local ranges from app containers. |
 | W-02 | Low | Availability / Latency | Outbound HTTP dispatch runs synchronously inside `execute_workflow()` (no background worker queue per Phase 3.1B architecture constraint). Bounded by `3s` connect / `5s` read timeouts. |
 | W-03 | Informational | Scope | Single `outbound_webhook` integration per workspace (`uq_workspace_integration`); inbound webhooks are out of scope. |
 

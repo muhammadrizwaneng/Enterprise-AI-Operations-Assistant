@@ -13,7 +13,8 @@
   - Enforces `https` in non-development environments (`https`/`http` in `DEV_ENVIRONMENTS`).
   - Rejects embedded URL credentials, URL fragments, invalid ports, `localhost`, `.localhost`, `.local`, `.internal`, `.arpa`, `.home`, `.lan`, and `.corp` hostnames.
   - Resolves DNS via `socket.getaddrinfo()` and rejects any private, loopback, link-local (e.g. `169.254.169.254`), multicast, reserved, unspecified, or non-global IP (including IPv4-mapped IPv6).
-  - Re-validates URL and DNS immediately before each HTTP call; disables redirects (`follow_redirects=False`) and proxy env vars (`trust_env=False`).
+  - Binds the validated public IP directly to the outbound socket via `PinnedPublicIPSyncBackend` (`httpcore.SyncBackend`) and `PinnedPublicIPTransport` (`httpx.HTTPTransport` + `httpcore.ConnectionPool`), preventing DNS rebinding between validation and TCP connect while preserving the original hostname for `Host`, TLS SNI, and `verify=True` certificate verification.
+  - Disables redirects (`follow_redirects=False`) and proxy env vars (`trust_env=False`).
   - Enforces strict timeouts (`connect=3.0s`, `read=5.0s`), `64 KB` outbound payload limit, and `16 KB` response size limit.
 - **HMAC-SHA256 Signing & Verification (`sign_webhook_payload`, `verify_webhook_signature`):**
   - Signature header: `X-NovaForge-Signature-256: t=<unix_ts>,v1=<hex_hmac_sha256>`

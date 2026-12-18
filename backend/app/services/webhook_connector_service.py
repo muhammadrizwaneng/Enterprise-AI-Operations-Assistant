@@ -13,6 +13,7 @@ from typing import Any
 from urllib.parse import urlsplit
 from uuid import UUID
 
+import httpcore
 import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -346,6 +347,61 @@ def upsert_webhook_integration(
     return conn
 
 
+class PinnedPublicIPSyncBackend(httpcore.SyncBackend):
+    """
+    httpcore network backend that pins TCP connections to a pre-validated public IP literal.
+    Prevents DNS rebinding between URL validation and socket connection while preserving
+    the original hostname for HTTP Host, TLS SNI, and certificate verification.
+    """
+
+    def __init__(self, *, expected_host: str, pinned_ip: str) -> None:
+        super().__init__()
+        self._expected_host = expected_host.strip().lower().rstrip(".")
+        _assert_public_ip(pinned_ip)
+        self._pinned_ip = pinned_ip
+
+    def connect_tcp(
+        self,
+        host: str,
+        port: int,
+        timeout: float | None = None,
+        local_address: str | None = None,
+        socket_options: Any = None,
+    ) -> httpcore.NetworkStream:
+        normalized = (host or "").strip().lower().rstrip(".")
+        if normalized != self._expected_host:
+            raise httpcore.ConnectError("Webhook destination hostname mismatch.")
+        _assert_public_ip(self._pinned_ip)
+        return super().connect_tcp(
+            self._pinned_ip,
+            port,
+            timeout=timeout,
+            local_address=local_address,
+            socket_options=socket_options,
+        )
+
+
+class PinnedPublicIPTransport(httpx.HTTPTransport):
+    """
+    httpx transport backed by httpcore.ConnectionPool + PinnedPublicIPSyncBackend.
+    Enforces TLS verification (verify=True, trust_env=False) and connects strictly
+    to the pinned public IP address.
+    """
+
+    def __init__(self, *, expected_host: str, pinned_ip: str) -> None:
+        super().__init__(verify=True, trust_env=False)
+        ssl_context = httpx.create_ssl_context(verify=True, trust_env=False)
+        self.pinned_ip = pinned_ip
+        self.expected_host = expected_host
+        self._pool = httpcore.ConnectionPool(
+            ssl_context=ssl_context,
+            network_backend=PinnedPublicIPSyncBackend(
+                expected_host=expected_host,
+                pinned_ip=pinned_ip,
+            ),
+        )
+
+
 def _send_signed_http_post(
     endpoint_url: str,
     *,
@@ -354,11 +410,12 @@ def _send_signed_http_post(
     settings: Settings | None = None,
 ) -> tuple[int | None, str | None]:
     """
-    Perform bounded, non-redirecting HTTPS POST with pre-flight DNS/SSRF validation.
+    Perform bounded, non-redirecting HTTPS POST pinned to a pre-validated public IP.
     Returns (http_status_code, sanitized_error_message).
     """
-    # Re-validate URL and DNS immediately prior to connection to narrow DNS rebinding windows
-    validate_webhook_url(endpoint_url, settings=settings)
+    cleaned_url, resolved_ips = validate_webhook_url(endpoint_url, settings=settings)
+    hostname = (urlsplit(cleaned_url).hostname or "").strip().lower().rstrip(".")
+    pinned_ip = resolved_ips[0]
 
     timeout = httpx.Timeout(
         connect=WEBHOOK_CONNECT_TIMEOUT_S,
@@ -366,15 +423,17 @@ def _send_signed_http_post(
         write=WEBHOOK_READ_TIMEOUT_S,
         pool=WEBHOOK_CONNECT_TIMEOUT_S,
     )
+    transport = PinnedPublicIPTransport(expected_host=hostname, pinned_ip=pinned_ip)
     try:
         with httpx.Client(
             timeout=timeout,
             follow_redirects=False,
             trust_env=False,
+            transport=transport,
         ) as client:
             with client.stream(
                 "POST",
-                endpoint_url,
+                cleaned_url,
                 content=body_bytes,
                 headers=headers,
             ) as response:
