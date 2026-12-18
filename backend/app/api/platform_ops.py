@@ -36,6 +36,7 @@ from app.schemas.operations import (
     ImportCommitResponse,
     ImportPreviewResponse,
     IntegrationOut,
+    IntegrationCredentialsUpsertRequest,
     IntegrationUpsertRequest,
     MetricDefinitionOut,
     TenantDocIngestRequest,
@@ -67,6 +68,10 @@ from app.services.automation_service import (
     get_workspace_workflow_or_404,
     list_automation_templates,
     pause_or_kill_workflow,
+)
+from app.services.credential_vault_service import (
+    CredentialEncryptionError,
+    encrypt_credentials,
 )
 from app.services.data_import_service import (
     MAX_IMPORT_BYTES,
@@ -283,6 +288,24 @@ def list_import_history(
 
 
 # --- /api/integrations ---
+def _to_integration_out(conn: IntegrationConnection) -> IntegrationOut:
+    """Serialize integration metadata without ever exposing encrypted or plaintext credentials."""
+    return IntegrationOut(
+        id=conn.id,
+        workspace_id=conn.workspace_id,
+        provider_key=conn.provider_key,
+        display_name=conn.display_name,
+        status=conn.status,
+        consent_granted=conn.consent_granted,
+        config=conn.config,
+        has_credentials=bool(conn.encrypted_credentials),
+        credential_key_version=conn.credential_key_version,
+        credentials_updated_at=conn.credentials_updated_at,
+        last_synced_at=conn.last_synced_at,
+        created_at=conn.created_at,
+    )
+
+
 @router.get(
     "/api/integrations/{workspace_id}",
     response_model=list[IntegrationOut],
@@ -304,7 +327,33 @@ def list_integrations(
             )
         ).all()
     )
-    return [IntegrationOut.model_validate(r) for r in rows]
+    return [_to_integration_out(r) for r in rows]
+
+
+@router.get(
+    "/api/integrations/{workspace_id}/{provider_key}",
+    response_model=IntegrationOut,
+    tags=["integrations"],
+)
+def get_integration_metadata(
+    workspace_id: UUID,
+    provider_key: str,
+    account: PlatformAccount = Depends(get_current_account),
+    db: Session = Depends(get_db),
+) -> IntegrationOut:
+    """Retrieve single integration metadata without returning credentials."""
+    require_workspace_access(
+        db, workspace_id=workspace_id, account=account, min_role="member"
+    )
+    conn = db.scalar(
+        select(IntegrationConnection).where(
+            IntegrationConnection.workspace_id == workspace_id,
+            IntegrationConnection.provider_key == provider_key.strip().lower(),
+        )
+    )
+    if conn is None:
+        raise HTTPException(status_code=404, detail="Integration not found")
+    return _to_integration_out(conn)
 
 
 @router.post(
@@ -369,7 +418,172 @@ def upsert_integration(
     )
     db.commit()
     db.refresh(conn)
-    return IntegrationOut.model_validate(conn)
+    return _to_integration_out(conn)
+
+
+def _get_workspace_integration_for_credentials(
+    db: Session,
+    *,
+    workspace_id: UUID,
+    provider_key: str,
+) -> IntegrationConnection:
+    conn = db.scalar(
+        select(IntegrationConnection).where(
+            IntegrationConnection.workspace_id == workspace_id,
+            IntegrationConnection.provider_key == provider_key.strip().lower(),
+        )
+    )
+    if conn is None:
+        raise HTTPException(status_code=404, detail="Integration not found")
+    if not conn.consent_granted:
+        raise HTTPException(
+            status_code=400,
+            detail="Explicit authorization consent is required before storing credentials.",
+        )
+    return conn
+
+
+@router.post(
+    "/api/integrations/{workspace_id}/{provider_key}/credentials",
+    response_model=IntegrationOut,
+    status_code=status.HTTP_201_CREATED,
+    tags=["integrations"],
+)
+def create_integration_credentials(
+    workspace_id: UUID,
+    provider_key: str,
+    payload: IntegrationCredentialsUpsertRequest,
+    account: PlatformAccount = Depends(get_current_account),
+    db: Session = Depends(get_db),
+) -> IntegrationOut:
+    """Encrypt and store initial credentials for a workspace integration (admin/owner only)."""
+    require_workspace_access(
+        db, workspace_id=workspace_id, account=account, min_role="admin"
+    )
+    _get_workspace_or_404(db, workspace_id)
+    conn = _get_workspace_integration_for_credentials(
+        db, workspace_id=workspace_id, provider_key=provider_key
+    )
+    if conn.encrypted_credentials:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Credentials already exist for this integration; use PUT to update.",
+        )
+
+    try:
+        envelope, key_version = encrypt_credentials(
+            payload.credentials,
+            workspace_id=workspace_id,
+            provider_key=conn.provider_key,
+        )
+    except CredentialEncryptionError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    now = datetime.now(timezone.utc)
+    conn.encrypted_credentials = envelope
+    conn.credential_key_version = key_version
+    conn.credentials_updated_at = now
+    record_audit_event(
+        db,
+        workspace_id=workspace_id,
+        actor=account,
+        action="integration.credentials_created",
+        resource_type="integration",
+        resource_id=conn.provider_key,
+        details={"key_version": key_version, "field_count": len(payload.credentials)},
+    )
+    db.commit()
+    db.refresh(conn)
+    return _to_integration_out(conn)
+
+
+@router.put(
+    "/api/integrations/{workspace_id}/{provider_key}/credentials",
+    response_model=IntegrationOut,
+    tags=["integrations"],
+)
+def update_integration_credentials(
+    workspace_id: UUID,
+    provider_key: str,
+    payload: IntegrationCredentialsUpsertRequest,
+    account: PlatformAccount = Depends(get_current_account),
+    db: Session = Depends(get_db),
+) -> IntegrationOut:
+    """Rotate or update encrypted credentials for a workspace integration (admin/owner only)."""
+    require_workspace_access(
+        db, workspace_id=workspace_id, account=account, min_role="admin"
+    )
+    _get_workspace_or_404(db, workspace_id)
+    conn = _get_workspace_integration_for_credentials(
+        db, workspace_id=workspace_id, provider_key=provider_key
+    )
+
+    try:
+        envelope, key_version = encrypt_credentials(
+            payload.credentials,
+            workspace_id=workspace_id,
+            provider_key=conn.provider_key,
+        )
+    except CredentialEncryptionError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    now = datetime.now(timezone.utc)
+    conn.encrypted_credentials = envelope
+    conn.credential_key_version = key_version
+    conn.credentials_updated_at = now
+    record_audit_event(
+        db,
+        workspace_id=workspace_id,
+        actor=account,
+        action="integration.credentials_updated",
+        resource_type="integration",
+        resource_id=conn.provider_key,
+        details={"key_version": key_version, "field_count": len(payload.credentials)},
+    )
+    db.commit()
+    db.refresh(conn)
+    return _to_integration_out(conn)
+
+
+@router.delete(
+    "/api/integrations/{workspace_id}/{provider_key}/credentials",
+    status_code=status.HTTP_204_NO_CONTENT,
+    tags=["integrations"],
+)
+def delete_integration_credentials(
+    workspace_id: UUID,
+    provider_key: str,
+    account: PlatformAccount = Depends(get_current_account),
+    db: Session = Depends(get_db),
+) -> Response:
+    """Remove stored encrypted credentials for a workspace integration (admin/owner only)."""
+    require_workspace_access(
+        db, workspace_id=workspace_id, account=account, min_role="admin"
+    )
+    _get_workspace_or_404(db, workspace_id)
+    conn = db.scalar(
+        select(IntegrationConnection).where(
+            IntegrationConnection.workspace_id == workspace_id,
+            IntegrationConnection.provider_key == provider_key.strip().lower(),
+        )
+    )
+    if conn is None:
+        raise HTTPException(status_code=404, detail="Integration not found")
+
+    conn.encrypted_credentials = None
+    conn.credential_key_version = None
+    conn.credentials_updated_at = None
+    record_audit_event(
+        db,
+        workspace_id=workspace_id,
+        actor=account,
+        action="integration.credentials_deleted",
+        resource_type="integration",
+        resource_id=conn.provider_key,
+        details={},
+    )
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 # --- /api/analytics ---
