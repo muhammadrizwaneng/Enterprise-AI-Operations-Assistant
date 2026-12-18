@@ -315,3 +315,54 @@ class AutomationExecutionOut(BaseModel):
     error_message: str | None
     created_at: datetime
     completed_at: datetime | None
+
+
+# --- Outbound Webhooks (Phase 3.1B) ---
+class WebhookIntegrationUpsertRequest(BaseModel):
+    endpoint_url: str = Field(..., min_length=8, max_length=2048)
+    subscribed_events: list[str] = Field(..., min_length=1)
+    consent_granted: bool = True
+    display_name: str = Field(
+        default="Outbound Webhook Connector", min_length=2, max_length=120
+    )
+    signing_secret: str | None = Field(
+        default=None,
+        min_length=16,
+        max_length=256,
+        description="Required on initial creation; omit on update to preserve existing encrypted secret.",
+    )
+
+
+class WebhookIntegrationOut(BaseModel):
+    id: UUID
+    workspace_id: UUID
+    provider_key: str
+    display_name: str
+    status: str
+    consent_granted: bool
+    endpoint_url: str
+    subscribed_events: list[str]
+    has_signing_secret: bool
+    credential_key_version: str | None = None
+    credentials_updated_at: datetime | None = None
+    last_synced_at: datetime | None = None
+    created_at: datetime
+
+
+class WebhookDeliveryOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    workspace_id: UUID
+    integration_id: UUID | None
+    workflow_id: UUID | None
+    execution_id: UUID | None
+    idempotency_key: str
+    delivery_id: str
+    event_type: str
+    status: str
+    http_status_code: int | None
+    attempt_number: int
+    error_message: str | None
+    created_at: datetime
+    completed_at: datetime | None

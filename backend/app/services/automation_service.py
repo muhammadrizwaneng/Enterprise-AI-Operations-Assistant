@@ -25,6 +25,13 @@ from app.schemas.operations import (
 )
 from app.services.analytics_service import compute_workspace_analytics
 from app.services.auth_service import record_audit_event, sanitize_sensitive_dict
+from app.services.webhook_connector_service import (
+    TEMPLATE_TO_WEBHOOK_EVENT,
+    WebhookDeliveryError,
+    WebhookSecurityError,
+    WebhookValidationError,
+    dispatch_workspace_webhook,
+)
 
 CONTROLLED_TEMPLATES: dict[str, AutomationTemplateOut] = {
     "daily_ops_summary": AutomationTemplateOut(
@@ -88,6 +95,22 @@ CONTROLLED_TEMPLATES: dict[str, AutomationTemplateOut] = {
             "channel": "billing_queue",
             "action_type": "financial_refund",
             "execution_mode": "internal_controlled",
+        },
+        requires_approval=True,
+    ),
+    "webhook_notification": AutomationTemplateOut(
+        template_key="webhook_notification",
+        name="Signed Outbound Webhook Notification",
+        description=(
+            "External controlled action: dispatches an HMAC-SHA256 signed event notification "
+            "to the workspace's configured HTTPS webhook endpoint after human approval."
+        ),
+        trigger_type="manual:approved_event",
+        default_condition={"min_records": 0},
+        default_action={
+            "channel": "outbound_webhook",
+            "action_type": "webhook_notification",
+            "execution_mode": "external_webhook",
         },
         requires_approval=True,
     ),
@@ -490,9 +513,40 @@ def execute_workflow(
             result_payload = _run_controlled_action(
                 db, workspace, workflow, safe_trigger
             )
+            should_dispatch_webhook = (
+                workflow.template_key == "webhook_notification"
+                or bool((workflow.action_config or {}).get("webhook_enabled"))
+            )
+            if should_dispatch_webhook:
+                requested_event = (workflow.action_config or {}).get("event_type")
+                event_type = (
+                    str(requested_event).strip()
+                    if requested_event
+                    else TEMPLATE_TO_WEBHOOK_EVENT.get(
+                        workflow.template_key, "automation.workflow_executed"
+                    )
+                )
+                delivery = dispatch_workspace_webhook(
+                    db,
+                    workspace=workspace,
+                    workflow=workflow,
+                    execution=execution,
+                    actor=account,
+                    event_type=event_type,
+                    payload_data=result_payload,
+                    attempt_number=attempt_idx,
+                )
+                result_payload = {
+                    **result_payload,
+                    "webhook_delivery_id": delivery.delivery_id,
+                    "webhook_event": delivery.event_type,
+                    "webhook_http_status": delivery.http_status_code,
+                }
             final_status = "succeeded"
             last_error = None
             break
+        except (WebhookDeliveryError, WebhookValidationError, WebhookSecurityError) as exc:
+            last_error = str(exc)[:300]
         except Exception:
             last_error = "Controlled action execution failed"
 

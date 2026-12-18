@@ -18,6 +18,7 @@ from app.models.platform import (
     PlatformAccount,
     TenantDocument,
     TenantDocumentChunk,
+    WebhookDelivery,
     Workspace,
     WorkspaceMembership,
 )
@@ -50,5 +51,6 @@ __all__ = [
     "AnalysisReport",
     "AutomationWorkflow",
     "AutomationExecution",
+    "WebhookDelivery",
     "AuditLog",
 ]
