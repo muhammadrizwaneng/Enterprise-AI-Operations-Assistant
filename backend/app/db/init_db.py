@@ -27,6 +27,7 @@ from app.models import (  # noqa: F401
     TenantDocument,
     TenantDocumentChunk,
     User,
+    WebhookDelivery,
     Workspace,
     WorkspaceMembership,
 )

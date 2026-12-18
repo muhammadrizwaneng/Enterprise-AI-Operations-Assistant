@@ -22,6 +22,7 @@ from app.models.platform import (
     IntegrationConnection,
     PlatformAccount,
     TenantDocument,
+    WebhookDelivery,
     Workspace,
 )
 from app.schemas.operations import (
@@ -43,6 +44,9 @@ from app.schemas.operations import (
     TenantDocOut,
     TenantRagAskRequest,
     TenantRagAskResponse,
+    WebhookDeliveryOut,
+    WebhookIntegrationOut,
+    WebhookIntegrationUpsertRequest,
     WorkflowApprovalRequest,
     WorkflowDraftRequest,
 )
@@ -84,6 +88,12 @@ from app.services.tenant_rag_service import (
     ask_tenant_rag,
     ingest_tenant_document,
     list_authorized_documents,
+)
+from app.services.webhook_connector_service import (
+    WEBHOOK_PROVIDER_KEY,
+    WebhookSecurityError,
+    WebhookValidationError,
+    upsert_webhook_integration,
 )
 
 router = APIRouter()
@@ -328,6 +338,150 @@ def list_integrations(
         ).all()
     )
     return [_to_integration_out(r) for r in rows]
+
+
+def _to_webhook_integration_out(conn: IntegrationConnection) -> WebhookIntegrationOut:
+    cfg = conn.config or {}
+    return WebhookIntegrationOut(
+        id=conn.id,
+        workspace_id=conn.workspace_id,
+        provider_key=conn.provider_key,
+        display_name=conn.display_name,
+        status=conn.status,
+        consent_granted=conn.consent_granted,
+        endpoint_url=str(cfg.get("endpoint_url") or ""),
+        subscribed_events=list(cfg.get("subscribed_events") or []),
+        has_signing_secret=bool(conn.encrypted_credentials),
+        credential_key_version=conn.credential_key_version,
+        credentials_updated_at=conn.credentials_updated_at,
+        last_synced_at=conn.last_synced_at,
+        created_at=conn.created_at,
+    )
+
+
+@router.get(
+    "/api/integrations/{workspace_id}/webhooks",
+    response_model=WebhookIntegrationOut,
+    tags=["integrations"],
+)
+def get_webhook_integration(
+    workspace_id: UUID,
+    account: PlatformAccount = Depends(get_current_account),
+    db: Session = Depends(get_db),
+) -> WebhookIntegrationOut:
+    """Retrieve workspace outbound webhook configuration without exposing signing secrets."""
+    require_workspace_access(
+        db, workspace_id=workspace_id, account=account, min_role="member"
+    )
+    conn = db.scalar(
+        select(IntegrationConnection).where(
+            IntegrationConnection.workspace_id == workspace_id,
+            IntegrationConnection.provider_key == WEBHOOK_PROVIDER_KEY,
+        )
+    )
+    if conn is None:
+        raise HTTPException(status_code=404, detail="Outbound webhook integration not configured")
+    return _to_webhook_integration_out(conn)
+
+
+@router.put(
+    "/api/integrations/{workspace_id}/webhooks",
+    response_model=WebhookIntegrationOut,
+    tags=["integrations"],
+)
+def upsert_webhook_integration_route(
+    workspace_id: UUID,
+    payload: WebhookIntegrationUpsertRequest,
+    account: PlatformAccount = Depends(get_current_account),
+    db: Session = Depends(get_db),
+) -> WebhookIntegrationOut:
+    """Create or update signed outbound webhook configuration (admin/owner only)."""
+    require_workspace_access(
+        db, workspace_id=workspace_id, account=account, min_role="admin"
+    )
+    _get_workspace_or_404(db, workspace_id)
+    try:
+        conn = upsert_webhook_integration(
+            db,
+            workspace_id=workspace_id,
+            actor=account,
+            endpoint_url=payload.endpoint_url,
+            subscribed_events=payload.subscribed_events,
+            consent_granted=payload.consent_granted,
+            signing_secret=payload.signing_secret,
+            display_name=payload.display_name,
+        )
+    except (WebhookValidationError, WebhookSecurityError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except CredentialEncryptionError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    db.commit()
+    db.refresh(conn)
+    return _to_webhook_integration_out(conn)
+
+
+@router.delete(
+    "/api/integrations/{workspace_id}/webhooks",
+    status_code=status.HTTP_204_NO_CONTENT,
+    tags=["integrations"],
+)
+def delete_webhook_integration_route(
+    workspace_id: UUID,
+    account: PlatformAccount = Depends(get_current_account),
+    db: Session = Depends(get_db),
+) -> Response:
+    """Delete outbound webhook integration and its encrypted signing secret (admin/owner only)."""
+    require_workspace_access(
+        db, workspace_id=workspace_id, account=account, min_role="admin"
+    )
+    _get_workspace_or_404(db, workspace_id)
+    conn = db.scalar(
+        select(IntegrationConnection).where(
+            IntegrationConnection.workspace_id == workspace_id,
+            IntegrationConnection.provider_key == WEBHOOK_PROVIDER_KEY,
+        )
+    )
+    if conn is None:
+        raise HTTPException(status_code=404, detail="Outbound webhook integration not configured")
+
+    db.delete(conn)
+    record_audit_event(
+        db,
+        workspace_id=workspace_id,
+        actor=account,
+        action="integration.webhook_deleted",
+        resource_type="integration",
+        resource_id=WEBHOOK_PROVIDER_KEY,
+        details={},
+    )
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get(
+    "/api/integrations/{workspace_id}/webhooks/deliveries",
+    response_model=list[WebhookDeliveryOut],
+    tags=["integrations"],
+)
+def list_webhook_deliveries_route(
+    workspace_id: UUID,
+    account: PlatformAccount = Depends(get_current_account),
+    db: Session = Depends(get_db),
+) -> list[WebhookDeliveryOut]:
+    """List recent outbound webhook delivery outcomes for this workspace."""
+    require_workspace_access(
+        db, workspace_id=workspace_id, account=account, min_role="member"
+    )
+    rows = list(
+        db.scalars(
+            select(WebhookDelivery)
+            .where(WebhookDelivery.workspace_id == workspace_id)
+            .order_by(WebhookDelivery.created_at.desc())
+            .limit(100)
+        ).all()
+    )
+    return [WebhookDeliveryOut.model_validate(r) for r in rows]
 
 
 @router.get(
