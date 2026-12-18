@@ -2,6 +2,9 @@
 
 from functools import lru_cache
 from pathlib import Path
+import base64
+import binascii
+import re
 import secrets
 
 from pydantic import Field, model_validator
@@ -26,6 +29,8 @@ WEAK_OR_PLACEHOLDER_SECRETS = frozenset(
 )
 MIN_AUTH_SECRET_LENGTH = 32
 MIN_AUTH_SECRET_UNIQUE_CHARS = 10
+MAX_ENCRYPTION_KEY_VERSION_LENGTH = 20
+_KEY_VERSION_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,20}$")
 
 # Process-local random fallback used ONLY when app_env is a local dev/test env
 # and AUTH_SECRET_KEY is not configured. Never hardcoded or predictable.
@@ -37,6 +42,46 @@ def _get_ephemeral_dev_secret() -> str:
     if _EPHEMERAL_DEV_SECRET is None:
         _EPHEMERAL_DEV_SECRET = secrets.token_urlsafe(48)
     return _EPHEMERAL_DEV_SECRET
+
+
+def parse_encryption_key_bytes(raw_key: str) -> bytes:
+    """Decode a 32-byte AES-256 key from URL-safe base64 or 64-char hex."""
+    cleaned = (raw_key or "").strip()
+    if not cleaned:
+        raise ValueError("Encryption key is empty.")
+    if len(cleaned) == 64:
+        try:
+            raw = bytes.fromhex(cleaned)
+            if len(raw) == 32:
+                return raw
+        except ValueError:
+            pass
+    try:
+        padded = cleaned + "=" * (-len(cleaned) % 4)
+        raw = base64.urlsafe_b64decode(padded.encode("ascii"))
+    except (binascii.Error, UnicodeEncodeError) as exc:
+        raise ValueError(
+            "INTEGRATION_ENCRYPTION_KEY must be a 32-byte URL-safe base64 or 64-char hex key."
+        ) from exc
+    if len(raw) != 32:
+        raise ValueError(
+            f"INTEGRATION_ENCRYPTION_KEY must decode to 32 bytes (256 bits); got {len(raw)} bytes."
+        )
+    return raw
+
+
+def validate_encryption_key_version(raw_version: str) -> str:
+    """
+    Validate INTEGRATION_ENCRYPTION_KEY_VERSION against a safe, DB-compatible format.
+    - 1..20 chars matching ^[A-Za-z0-9_-]{1,20}$ (fits VARCHAR(20) and excludes ':' / '.').
+    """
+    cleaned = (raw_version or "").strip()
+    if not _KEY_VERSION_PATTERN.fullmatch(cleaned):
+        raise ValueError(
+            "INTEGRATION_ENCRYPTION_KEY_VERSION must be 1-20 characters of [A-Za-z0-9_-] "
+            "and must not contain delimiter characters (':' or '.')."
+        )
+    return cleaned
 
 
 def is_weak_or_placeholder_secret(secret: str) -> bool:
@@ -143,6 +188,11 @@ class Settings(BaseSettings):
     auth_secret_key: str = Field(default="", repr=False)
     auth_token_ttl_hours: int = 24
 
+    # Integration Credential Vault (AES-256-GCM; 32-byte base64/hex key)
+    integration_vault_enabled: bool = True
+    integration_encryption_key: str = Field(default="", repr=False)
+    integration_encryption_key_version: str = "v1"
+
     @model_validator(mode="after")
     def validate_auth_secret(self) -> "Settings":
         """Fail fast on insecure secrets, debug=True, or placeholder DB URL outside local dev/test."""
@@ -168,7 +218,32 @@ class Settings(BaseSettings):
         elif not secret:
             # Convenient local dev/test fallback using a process-random ephemeral key
             self.auth_secret_key = _get_ephemeral_dev_secret()
+
+        self.integration_encryption_key_version = validate_encryption_key_version(
+            self.integration_encryption_key_version
+        )
+        enc_key = (self.integration_encryption_key or "").strip()
+        if enc_key:
+            parse_encryption_key_bytes(enc_key)
         return self
+
+
+def validate_encryption_config(
+    cfg: Settings | None = None, *, require_key: bool = False
+) -> None:
+    """Validate integration credential vault encryption configuration."""
+    active = cfg or get_settings()
+    validate_encryption_key_version(active.integration_encryption_key_version)
+    if not active.integration_vault_enabled:
+        return
+    enc_key = (active.integration_encryption_key or "").strip()
+    if not enc_key:
+        if require_key:
+            raise RuntimeError(
+                "INTEGRATION_ENCRYPTION_KEY is not configured; credential vault operations are disabled."
+            )
+        return
+    parse_encryption_key_bytes(enc_key)
 
 
 def validate_runtime_security(cfg: Settings | None = None) -> None:
@@ -184,6 +259,8 @@ def validate_runtime_security(cfg: Settings | None = None) -> None:
             raise RuntimeError(
                 "Startup aborted: AUTH_SECRET_KEY is missing, weak, or a placeholder in production."
             )
+        # In non-development environments, require INTEGRATION_ENCRYPTION_KEY whenever the vault is enabled.
+        validate_encryption_config(active, require_key=bool(active.integration_vault_enabled))
 
 
 @lru_cache

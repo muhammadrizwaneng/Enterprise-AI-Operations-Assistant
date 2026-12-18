@@ -71,8 +71,15 @@ class IntegrationOut(BaseModel):
     status: str
     consent_granted: bool
     config: dict[str, Any]
+    has_credentials: bool = False
+    credential_key_version: str | None = None
+    credentials_updated_at: datetime | None = None
     last_synced_at: datetime | None
     created_at: datetime
+
+
+class IntegrationCredentialsUpsertRequest(BaseModel):
+    credentials: dict[str, Any] = Field(..., min_length=1)
 
 
 # --- Analytics ---

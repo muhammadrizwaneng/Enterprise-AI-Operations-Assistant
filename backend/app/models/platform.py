@@ -290,6 +290,11 @@ class IntegrationConnection(Base):
     status: Mapped[str] = mapped_column(String(30), nullable=False, default="mock")
     consent_granted: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     config: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    encrypted_credentials: Mapped[str | None] = mapped_column(Text, nullable=True)
+    credential_key_version: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    credentials_updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     last_synced_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )

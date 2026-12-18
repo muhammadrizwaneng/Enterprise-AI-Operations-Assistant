@@ -151,16 +151,19 @@ def test_production_rejects_missing_weak_or_placeholder_secrets():
         )
 
     # Valid high-entropy secret succeeds in production and stays hidden from repr()
+    vault_key = secrets.token_hex(32)
     cfg = Settings(
         _env_file=None,
         app_env="production",
         auth_secret_key=strong,
         database_url=prod_db,
         openai_api_key="sk-secret-value",
+        integration_encryption_key=vault_key,
     )
     validate_runtime_security(cfg)
     assert cfg.debug is False
     assert strong not in repr(cfg)
+    assert vault_key not in repr(cfg)
     assert "sk-secret-value" not in repr(cfg)
     assert "StrongDbPass99" not in repr(cfg)
 
