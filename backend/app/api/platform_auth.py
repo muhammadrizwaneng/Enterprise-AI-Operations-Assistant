@@ -21,12 +21,14 @@ from app.models.platform import (
 from app.schemas.auth_workspace import (
     AccountOut,
     AuditLogOut,
+    AuthStatusResponse,
     AuthTokenResponse,
     BusinessProfileOut,
     BusinessProfileUpdateRequest,
     DiscoveryRunRequest,
     DiscoveryRunResponse,
     LoginRequest,
+    PasswordChangeRequest,
     RegisterRequest,
     WorkspaceCreateRequest,
     WorkspaceMemberOut,
@@ -42,6 +44,7 @@ from app.services.auth_service import (
     record_audit_event,
     remove_workspace_member,
     require_workspace_access,
+    revoke_account_tokens,
     verify_password,
 )
 from app.services.onboarding_service import (
@@ -112,7 +115,9 @@ def register(
     db.commit()
     db.refresh(account)
 
-    token, expires_at = create_access_token(account.id, account.email)
+    token, expires_at = create_access_token(
+        account.id, account.email, token_version=account.token_version
+    )
     return AuthTokenResponse(
         access_token=token,
         expires_at=expires_at,
@@ -172,12 +177,74 @@ def login(
     )
     db.commit()
 
-    token, expires_at = create_access_token(account.id, account.email)
+    token, expires_at = create_access_token(
+        account.id, account.email, token_version=account.token_version
+    )
     return AuthTokenResponse(
         access_token=token,
         expires_at=expires_at,
         account=AccountOut.model_validate(account),
     )
+
+
+@router.post("/api/auth/logout", response_model=AuthStatusResponse, tags=["auth"])
+def logout(
+    account: PlatformAccount = Depends(get_current_account),
+    db: Session = Depends(get_db),
+) -> AuthStatusResponse:
+    """Revoke all active bearer tokens for the current account."""
+    revoke_account_tokens(account)
+    record_audit_event(
+        db,
+        workspace_id=None,
+        actor=account,
+        action="auth.logout",
+        resource_type="platform_account",
+        resource_id=str(account.id),
+    )
+    db.commit()
+    return AuthStatusResponse(status="logged_out")
+
+
+@router.post(
+    "/api/auth/change-password",
+    response_model=AuthStatusResponse,
+    tags=["auth"],
+)
+def change_password(
+    payload: PasswordChangeRequest,
+    account: PlatformAccount = Depends(get_current_account),
+    db: Session = Depends(get_db),
+) -> AuthStatusResponse:
+    """Change the account password and immediately invalidate all existing tokens."""
+    if not verify_password(payload.current_password, account.password_hash):
+        record_audit_event(
+            db,
+            workspace_id=None,
+            actor=account,
+            action="auth.password_change_failed",
+            resource_type="platform_account",
+            resource_id=str(account.id),
+            outcome="failed",
+        )
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Current password is incorrect",
+        )
+
+    account.password_hash = hash_password(payload.new_password)
+    revoke_account_tokens(account)
+    record_audit_event(
+        db,
+        workspace_id=None,
+        actor=account,
+        action="auth.password_changed",
+        resource_type="platform_account",
+        resource_id=str(account.id),
+    )
+    db.commit()
+    return AuthStatusResponse(status="password_changed")
 
 
 @router.get("/api/auth/me", response_model=AccountOut, tags=["auth"])

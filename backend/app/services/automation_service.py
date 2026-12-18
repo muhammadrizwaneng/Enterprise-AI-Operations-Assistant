@@ -188,6 +188,14 @@ def approve_or_reject_workflow(
             detail="High-risk financial workflow approvals require the workspace 'owner' role.",
         )
 
+    # Serialize state transitions on this workflow row in PostgreSQL
+    db.scalar(
+        select(AutomationWorkflow)
+        .where(AutomationWorkflow.id == workflow.id)
+        .with_for_update()
+    )
+    db.refresh(workflow)
+
     now = datetime.now(timezone.utc)
     if decision == "approve":
         workflow.approval_status = "approved"
@@ -226,6 +234,12 @@ def pause_or_kill_workflow(
     kill_switch: bool = False,
 ) -> AutomationWorkflow:
     """Pause or trigger kill-switch on a workflow immediately."""
+    db.scalar(
+        select(AutomationWorkflow)
+        .where(AutomationWorkflow.id == workflow.id)
+        .with_for_update()
+    )
+    db.refresh(workflow)
     workflow.is_paused = True
     workflow.is_enabled = False
     if kill_switch:
@@ -252,6 +266,12 @@ def enable_workflow(
     account: PlatformAccount,
 ) -> AutomationWorkflow:
     """Re-enable an already-approved workflow."""
+    db.scalar(
+        select(AutomationWorkflow)
+        .where(AutomationWorkflow.id == workflow.id)
+        .with_for_update()
+    )
+    db.refresh(workflow)
     if workflow.approval_status != "approved":
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -356,6 +376,7 @@ def execute_workflow(
         .where(AutomationWorkflow.id == workflow.id)
         .with_for_update()
     )
+    db.refresh(workflow)
 
     existing = db.scalar(
         select(AutomationExecution).where(
@@ -366,6 +387,14 @@ def execute_workflow(
     )
     if existing is not None:
         return existing
+
+    # Serialize state transitions on this workflow row in PostgreSQL
+    db.scalar(
+        select(AutomationWorkflow)
+        .where(AutomationWorkflow.id == workflow.id)
+        .with_for_update()
+    )
+    db.refresh(workflow)
 
     now = datetime.now(timezone.utc)
     safe_trigger = sanitize_sensitive_dict(request.trigger_payload)
