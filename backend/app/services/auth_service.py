@@ -99,9 +99,11 @@ def _b64decode(text: str) -> bytes:
 def create_access_token(
     account_id: UUID,
     email: str,
+    *,
+    token_version: int = 1,
     settings: Settings | None = None,
 ) -> tuple[str, datetime]:
-    """Create an HMAC-SHA256 signed bearer token with expiration."""
+    """Create an HMAC-SHA256 signed bearer token with expiration and token version."""
     cfg = settings or get_settings()
     if not cfg.auth_secret_key:
         raise RuntimeError("Authentication secret key is not configured.")
@@ -110,6 +112,8 @@ def create_access_token(
     payload = {
         "sub": str(account_id),
         "email": email,
+        "ver": int(token_version),
+        "jti": secrets.token_hex(16),
         "iat": int(now.timestamp()),
         "exp": int(expires_at.timestamp()),
     }
@@ -164,8 +168,14 @@ def decode_access_token(token: str, settings: Settings | None = None) -> dict[st
             detail="Malformed authentication token payload",
         ) from exc
 
+    if not isinstance(claims, dict):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Malformed authentication token payload",
+        )
+
     exp = claims.get("exp")
-    if not isinstance(exp, int) or datetime.now(timezone.utc).timestamp() > exp:
+    if isinstance(exp, bool) or not isinstance(exp, int) or datetime.now(timezone.utc).timestamp() > exp:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Authentication token has expired",
@@ -199,7 +209,24 @@ def get_current_account(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Account not found or inactive",
         )
+    token_ver = claims.get("ver")
+    if isinstance(token_ver, bool) or not isinstance(token_ver, int) or token_ver != account.token_version:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication token has been revoked",
+        )
     return account
+
+
+def revoke_account_tokens(
+    account: PlatformAccount,
+    *,
+    disable_account: bool = False,
+) -> None:
+    """Increment token_version to invalidate all active tokens (and optionally disable account)."""
+    if disable_account:
+        account.is_active = False
+    account.token_version = (account.token_version or 1) + 1
 
 
 def record_audit_event(
@@ -336,6 +363,18 @@ def assign_workspace_member_role(
 
     # Serialize membership mutations per workspace under PostgreSQL row locking
     db.scalar(select(Workspace).where(Workspace.id == workspace_id).with_for_update())
+    current_actor_membership = db.scalar(
+        select(WorkspaceMembership).where(
+            WorkspaceMembership.workspace_id == workspace_id,
+            WorkspaceMembership.account_id == actor.id,
+        )
+    )
+    if current_actor_membership is None or current_actor_membership.role not in ("admin", "owner"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Insufficient workspace permissions.",
+        )
+    actor_membership = current_actor_membership
 
     existing = db.scalar(
         select(WorkspaceMembership).where(
@@ -407,6 +446,18 @@ def remove_workspace_member(
 ) -> None:
     """Remove a member from a workspace while preventing last-owner removal."""
     db.scalar(select(Workspace).where(Workspace.id == workspace_id).with_for_update())
+    current_actor_membership = db.scalar(
+        select(WorkspaceMembership).where(
+            WorkspaceMembership.workspace_id == workspace_id,
+            WorkspaceMembership.account_id == actor.id,
+        )
+    )
+    if current_actor_membership is None or current_actor_membership.role not in ("admin", "owner"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Insufficient workspace permissions.",
+        )
+    actor_membership = current_actor_membership
 
     membership = db.scalar(
         select(WorkspaceMembership).where(
