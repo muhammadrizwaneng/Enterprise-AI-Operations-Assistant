@@ -1,0 +1,771 @@
+"""Platform API routes: data-import, integrations, analytics, ai-analysis, documents, automation, reports."""
+
+from __future__ import annotations
+
+import json
+from datetime import date, datetime, timezone
+from pathlib import Path
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi.responses import HTMLResponse, PlainTextResponse
+from fastapi.templating import Jinja2Templates
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.db.session import get_db
+from app.models.platform import (
+    AnalysisReport,
+    AutomationExecution,
+    AutomationWorkflow,
+    DataImportJob,
+    IntegrationConnection,
+    PlatformAccount,
+    Workspace,
+)
+from app.schemas.operations import (
+    AIAnalysisRequest,
+    AnalysisReportOut,
+    AnalyticsSummaryOut,
+    AutomationExecutionOut,
+    AutomationTemplateOut,
+    AutomationWorkflowOut,
+    DataImportJobOut,
+    ExecutionRunRequest,
+    ImportCommitResponse,
+    ImportPreviewResponse,
+    IntegrationOut,
+    IntegrationUpsertRequest,
+    MetricDefinitionOut,
+    TenantDocIngestRequest,
+    TenantDocOut,
+    TenantRagAskRequest,
+    TenantRagAskResponse,
+    WorkflowApprovalRequest,
+    WorkflowDraftRequest,
+)
+from app.services.analysis_service import (
+    export_report_markdown,
+    generate_grounded_analysis,
+)
+from app.services.analytics_service import (
+    compute_workspace_analytics,
+    get_metric_definitions,
+)
+from app.services.auth_service import (
+    get_current_account,
+    record_audit_event,
+    require_workspace_access,
+)
+from app.services.automation_service import (
+    approve_or_reject_workflow,
+    draft_workflow_from_template,
+    enable_workflow,
+    execute_workflow,
+    get_workspace_workflow_or_404,
+    list_automation_templates,
+    pause_or_kill_workflow,
+)
+from app.services.data_import_service import (
+    commit_tabular_import,
+    load_synthetic_demo_data,
+    preview_upload,
+)
+from app.services.tenant_rag_service import (
+    ask_tenant_rag,
+    ingest_tenant_document,
+    list_authorized_documents,
+)
+
+router = APIRouter()
+
+TEMPLATES_DIR = Path(__file__).resolve().parents[1] / "templates"
+templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
+
+
+def _get_workspace_or_404(db: Session, workspace_id: UUID) -> Workspace:
+    workspace = db.get(Workspace, workspace_id)
+    if workspace is None:
+        raise HTTPException(status_code=404, detail="Workspace not found")
+    return workspace
+
+
+# --- Platform UI ---
+@router.get("/platform", response_class=HTMLResponse, tags=["platform-ui"])
+def platform_ui(request: Request) -> HTMLResponse:
+    """Render the Universal AI Business Operations Platform UI."""
+    return templates.TemplateResponse(request, "platform.html", {})
+
+
+# --- /api/data-import ---
+@router.post(
+    "/api/data-import/{workspace_id}/preview",
+    response_model=ImportPreviewResponse,
+    tags=["data-import"],
+)
+async def preview_data_import(
+    workspace_id: UUID,
+    file: UploadFile = File(...),
+    account: PlatformAccount = Depends(get_current_account),
+    db: Session = Depends(get_db),
+) -> ImportPreviewResponse:
+    """Preview an uploaded CSV or Excel file and suggest column mappings."""
+    require_workspace_access(
+        db, workspace_id=workspace_id, account=account, min_role="member"
+    )
+    workspace = _get_workspace_or_404(db, workspace_id)
+    raw_bytes = await file.read()
+    try:
+        return preview_upload(
+            file.filename or "upload.csv",
+            raw_bytes,
+            industry=workspace.industry,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Failed to parse file: {exc}") from exc
+
+
+@router.post(
+    "/api/data-import/{workspace_id}/commit",
+    response_model=ImportCommitResponse,
+    tags=["data-import"],
+)
+async def commit_data_import(
+    workspace_id: UUID,
+    file: UploadFile = File(...),
+    entity_type: str = Form(default="orders"),
+    column_mapping_json: str | None = Form(default=None),
+    account: PlatformAccount = Depends(get_current_account),
+    db: Session = Depends(get_db),
+) -> ImportCommitResponse:
+    """Validate and commit CSV/Excel rows into tenant-scoped operational records."""
+    require_workspace_access(
+        db, workspace_id=workspace_id, account=account, min_role="admin"
+    )
+    workspace = _get_workspace_or_404(db, workspace_id)
+    mapping: dict[str, str] | None = None
+    if column_mapping_json:
+        try:
+            parsed = json.loads(column_mapping_json)
+            if isinstance(parsed, dict):
+                mapping = {str(k): str(v) for k, v in parsed.items()}
+        except json.JSONDecodeError as exc:
+            raise HTTPException(
+                status_code=400, detail="Invalid column_mapping_json"
+            ) from exc
+
+    raw_bytes = await file.read()
+    try:
+        job, rejected = commit_tabular_import(
+            db,
+            workspace=workspace,
+            account=account,
+            filename=file.filename or "upload.csv",
+            raw_bytes=raw_bytes,
+            entity_type=entity_type,
+            column_mapping=mapping,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Import failed: {exc}") from exc
+
+    record_audit_event(
+        db,
+        workspace_id=workspace.id,
+        actor=account,
+        action="data_import.committed",
+        resource_type="data_import_job",
+        resource_id=str(job.id),
+        details={
+            "filename": job.filename,
+            "accepted": job.accepted_rows,
+            "rejected": job.rejected_rows,
+        },
+    )
+    db.commit()
+    db.refresh(job)
+
+    return ImportCommitResponse(
+        job=DataImportJobOut.model_validate(job),
+        rejected_rows_detail=rejected,
+    )
+
+
+@router.post(
+    "/api/data-import/{workspace_id}/synthetic",
+    response_model=ImportCommitResponse,
+    tags=["data-import"],
+)
+def import_synthetic_demo(
+    workspace_id: UUID,
+    account: PlatformAccount = Depends(get_current_account),
+    db: Session = Depends(get_db),
+) -> ImportCommitResponse:
+    """Load industry-specific synthetic demo data safely for demonstrations."""
+    require_workspace_access(
+        db, workspace_id=workspace_id, account=account, min_role="admin"
+    )
+    workspace = _get_workspace_or_404(db, workspace_id)
+    job, rejected = load_synthetic_demo_data(
+        db, workspace=workspace, account=account
+    )
+    record_audit_event(
+        db,
+        workspace_id=workspace.id,
+        actor=account,
+        action="data_import.synthetic_loaded",
+        resource_type="data_import_job",
+        resource_id=str(job.id),
+        details={"industry": workspace.industry, "accepted": job.accepted_rows},
+    )
+    db.commit()
+    db.refresh(job)
+    return ImportCommitResponse(
+        job=DataImportJobOut.model_validate(job),
+        rejected_rows_detail=rejected,
+    )
+
+
+@router.get(
+    "/api/data-import/{workspace_id}/history",
+    response_model=list[DataImportJobOut],
+    tags=["data-import"],
+)
+def list_import_history(
+    workspace_id: UUID,
+    account: PlatformAccount = Depends(get_current_account),
+    db: Session = Depends(get_db),
+) -> list[DataImportJobOut]:
+    """List data import jobs and quality warnings for this workspace."""
+    require_workspace_access(
+        db, workspace_id=workspace_id, account=account, min_role="member"
+    )
+    jobs = list(
+        db.scalars(
+            select(DataImportJob)
+            .where(DataImportJob.workspace_id == workspace_id)
+            .order_by(DataImportJob.created_at.desc())
+        ).all()
+    )
+    return [DataImportJobOut.model_validate(j) for j in jobs]
+
+
+# --- /api/integrations ---
+@router.get(
+    "/api/integrations/{workspace_id}",
+    response_model=list[IntegrationOut],
+    tags=["integrations"],
+)
+def list_integrations(
+    workspace_id: UUID,
+    account: PlatformAccount = Depends(get_current_account),
+    db: Session = Depends(get_db),
+) -> list[IntegrationOut]:
+    """List connected or mock integrations for this workspace."""
+    require_workspace_access(
+        db, workspace_id=workspace_id, account=account, min_role="member"
+    )
+    rows = list(
+        db.scalars(
+            select(IntegrationConnection).where(
+                IntegrationConnection.workspace_id == workspace_id
+            )
+        ).all()
+    )
+    return [IntegrationOut.model_validate(r) for r in rows]
+
+
+@router.post(
+    "/api/integrations/{workspace_id}",
+    response_model=IntegrationOut,
+    tags=["integrations"],
+)
+def upsert_integration(
+    workspace_id: UUID,
+    payload: IntegrationUpsertRequest,
+    account: PlatformAccount = Depends(get_current_account),
+    db: Session = Depends(get_db),
+) -> IntegrationOut:
+    """Connect or update an integration with explicit owner authorization."""
+    require_workspace_access(
+        db, workspace_id=workspace_id, account=account, min_role="admin"
+    )
+    _get_workspace_or_404(db, workspace_id)
+    if not payload.consent_granted:
+        raise HTTPException(
+            status_code=400,
+            detail="Explicit authorization consent is required before connecting an integration.",
+        )
+
+    existing = db.scalar(
+        select(IntegrationConnection).where(
+            IntegrationConnection.workspace_id == workspace_id,
+            IntegrationConnection.provider_key == payload.provider_key.strip().lower(),
+        )
+    )
+    sanitized_config = {
+        k: v
+        for k, v in payload.config.items()
+        if not any(s in k.lower() for s in ("secret", "password", "token", "api_key"))
+    }
+    now = datetime.now(timezone.utc)
+    if existing is not None:
+        existing.display_name = payload.display_name.strip()
+        existing.status = payload.status
+        existing.consent_granted = payload.consent_granted
+        existing.config = sanitized_config
+        existing.last_synced_at = now
+        conn = existing
+    else:
+        conn = IntegrationConnection(
+            workspace_id=workspace_id,
+            provider_key=payload.provider_key.strip().lower(),
+            display_name=payload.display_name.strip(),
+            status=payload.status,
+            consent_granted=payload.consent_granted,
+            config=sanitized_config,
+            last_synced_at=now,
+        )
+        db.add(conn)
+
+    record_audit_event(
+        db,
+        workspace_id=workspace_id,
+        actor=account,
+        action="integration.updated",
+        resource_type="integration",
+        resource_id=payload.provider_key,
+        details={"status": payload.status},
+    )
+    db.commit()
+    db.refresh(conn)
+    return IntegrationOut.model_validate(conn)
+
+
+# --- /api/analytics ---
+@router.get(
+    "/api/analytics/{workspace_id}/definitions",
+    response_model=list[MetricDefinitionOut],
+    tags=["analytics"],
+)
+def analytics_definitions(
+    workspace_id: UUID,
+    account: PlatformAccount = Depends(get_current_account),
+    db: Session = Depends(get_db),
+) -> list[MetricDefinitionOut]:
+    """Return deterministic metric definitions, currency, timezone, and returns/cancellations rules."""
+    require_workspace_access(
+        db, workspace_id=workspace_id, account=account, min_role="member"
+    )
+    workspace = _get_workspace_or_404(db, workspace_id)
+    return get_metric_definitions(workspace)
+
+
+@router.get(
+    "/api/analytics/{workspace_id}/summary",
+    response_model=AnalyticsSummaryOut,
+    tags=["analytics"],
+)
+def analytics_summary(
+    workspace_id: UUID,
+    start_date: date | None = Query(default=None),
+    end_date: date | None = Query(default=None),
+    include_returns: bool = Query(default=False),
+    include_cancelled: bool = Query(default=False),
+    account: PlatformAccount = Depends(get_current_account),
+    db: Session = Depends(get_db),
+) -> AnalyticsSummaryOut:
+    """Calculate exact deterministic business metrics scoped to workspace."""
+    require_workspace_access(
+        db, workspace_id=workspace_id, account=account, min_role="member"
+    )
+    workspace = _get_workspace_or_404(db, workspace_id)
+    return compute_workspace_analytics(
+        db,
+        workspace,
+        start_date=start_date,
+        end_date=end_date,
+        include_returns=include_returns,
+        include_cancelled=include_cancelled,
+    )
+
+
+# --- /api/ai/analysis ---
+@router.post(
+    "/api/ai/analysis/{workspace_id}",
+    response_model=AnalysisReportOut,
+    tags=["ai-analysis"],
+)
+def create_ai_analysis(
+    workspace_id: UUID,
+    payload: AIAnalysisRequest,
+    account: PlatformAccount = Depends(get_current_account),
+    db: Session = Depends(get_db),
+) -> AnalysisReportOut:
+    """Generate and persist a grounded AI analysis report separating facts and assumptions."""
+    require_workspace_access(
+        db, workspace_id=workspace_id, account=account, min_role="member"
+    )
+    workspace = _get_workspace_or_404(db, workspace_id)
+    report = generate_grounded_analysis(
+        db,
+        workspace=workspace,
+        account=account,
+        title=payload.title,
+        use_llm=payload.use_llm,
+    )
+    record_audit_event(
+        db,
+        workspace_id=workspace.id,
+        actor=account,
+        action="analysis_report.created",
+        resource_type="analysis_report",
+        resource_id=str(report.id),
+    )
+    db.commit()
+    db.refresh(report)
+    return AnalysisReportOut.model_validate(report)
+
+
+# --- /api/reports ---
+@router.get(
+    "/api/reports/{workspace_id}",
+    response_model=list[AnalysisReportOut],
+    tags=["reports"],
+)
+def list_reports(
+    workspace_id: UUID,
+    account: PlatformAccount = Depends(get_current_account),
+    db: Session = Depends(get_db),
+) -> list[AnalysisReportOut]:
+    """List saved analysis reports for a workspace."""
+    require_workspace_access(
+        db, workspace_id=workspace_id, account=account, min_role="member"
+    )
+    reports = list(
+        db.scalars(
+            select(AnalysisReport)
+            .where(AnalysisReport.workspace_id == workspace_id)
+            .order_by(AnalysisReport.created_at.desc())
+        ).all()
+    )
+    return [AnalysisReportOut.model_validate(r) for r in reports]
+
+
+@router.get(
+    "/api/reports/{workspace_id}/{report_id}/export",
+    tags=["reports"],
+)
+def export_report(
+    workspace_id: UUID,
+    report_id: UUID,
+    format: str = Query(default="markdown", pattern="^(markdown|json)$"),
+    account: PlatformAccount = Depends(get_current_account),
+    db: Session = Depends(get_db),
+):
+    """Export a saved report as Markdown or JSON."""
+    require_workspace_access(
+        db, workspace_id=workspace_id, account=account, min_role="member"
+    )
+    report = db.scalar(
+        select(AnalysisReport).where(
+            AnalysisReport.id == report_id,
+            AnalysisReport.workspace_id == workspace_id,
+        )
+    )
+    if report is None:
+        raise HTTPException(status_code=404, detail="Report not found in this workspace")
+
+    if format == "json":
+        return AnalysisReportOut.model_validate(report)
+    return PlainTextResponse(
+        content=export_report_markdown(report),
+        media_type="text/markdown; charset=utf-8",
+    )
+
+
+# --- /api/documents (Tenant-scoped RAG) ---
+@router.post(
+    "/api/documents/{workspace_id}/ingest",
+    response_model=TenantDocOut,
+    tags=["documents"],
+)
+def ingest_document(
+    workspace_id: UUID,
+    payload: TenantDocIngestRequest,
+    account: PlatformAccount = Depends(get_current_account),
+    db: Session = Depends(get_db),
+) -> TenantDocOut:
+    """Ingest an authorized SOP, policy, or guide strictly into this workspace."""
+    require_workspace_access(
+        db, workspace_id=workspace_id, account=account, min_role="admin"
+    )
+    workspace = _get_workspace_or_404(db, workspace_id)
+    doc = ingest_tenant_document(
+        db, workspace=workspace, account=account, payload=payload
+    )
+    record_audit_event(
+        db,
+        workspace_id=workspace.id,
+        actor=account,
+        action="document.ingested",
+        resource_type="tenant_document",
+        resource_id=str(doc.id),
+        details={"title": doc.title, "allowed_roles": doc.allowed_roles},
+    )
+    db.commit()
+    db.refresh(doc)
+    return TenantDocOut.model_validate(doc)
+
+
+@router.get(
+    "/api/documents/{workspace_id}",
+    response_model=list[TenantDocOut],
+    tags=["documents"],
+)
+def list_documents(
+    workspace_id: UUID,
+    account: PlatformAccount = Depends(get_current_account),
+    db: Session = Depends(get_db),
+) -> list[TenantDocOut]:
+    """List workspace documents authorized for the caller's role."""
+    membership = require_workspace_access(
+        db, workspace_id=workspace_id, account=account, min_role="member"
+    )
+    workspace = _get_workspace_or_404(db, workspace_id)
+    docs = list_authorized_documents(
+        db, workspace=workspace, member_role=membership.role
+    )
+    return [TenantDocOut.model_validate(d) for d in docs]
+
+
+@router.post(
+    "/api/documents/{workspace_id}/ask",
+    response_model=TenantRagAskResponse,
+    tags=["documents"],
+)
+def ask_documents(
+    workspace_id: UUID,
+    payload: TenantRagAskRequest,
+    account: PlatformAccount = Depends(get_current_account),
+    db: Session = Depends(get_db),
+) -> TenantRagAskResponse:
+    """Ask a question grounded only in this tenant's role-authorized documents."""
+    membership = require_workspace_access(
+        db, workspace_id=workspace_id, account=account, min_role="member"
+    )
+    workspace = _get_workspace_or_404(db, workspace_id)
+    return ask_tenant_rag(
+        db,
+        workspace=workspace,
+        member_role=membership.role,
+        question=payload.question,
+        top_k=payload.top_k,
+        min_similarity=payload.min_similarity,
+        use_llm=payload.use_llm,
+    )
+
+
+# --- /api/automation ---
+@router.get(
+    "/api/automation/templates",
+    response_model=list[AutomationTemplateOut],
+    tags=["automation"],
+)
+def get_automation_templates() -> list[AutomationTemplateOut]:
+    """List controlled automation templates."""
+    return list_automation_templates()
+
+
+@router.post(
+    "/api/automation/workflows/{workspace_id}",
+    response_model=AutomationWorkflowOut,
+    tags=["automation"],
+)
+def draft_workflow(
+    workspace_id: UUID,
+    payload: WorkflowDraftRequest,
+    account: PlatformAccount = Depends(get_current_account),
+    db: Session = Depends(get_db),
+) -> AutomationWorkflowOut:
+    """Draft a workflow from a controlled template (requires approval before running)."""
+    require_workspace_access(
+        db, workspace_id=workspace_id, account=account, min_role="member"
+    )
+    workspace = _get_workspace_or_404(db, workspace_id)
+    wf = draft_workflow_from_template(
+        db, workspace=workspace, account=account, payload=payload
+    )
+    db.commit()
+    db.refresh(wf)
+    return AutomationWorkflowOut.model_validate(wf)
+
+
+@router.get(
+    "/api/automation/workflows/{workspace_id}",
+    response_model=list[AutomationWorkflowOut],
+    tags=["automation"],
+)
+def list_workflows(
+    workspace_id: UUID,
+    account: PlatformAccount = Depends(get_current_account),
+    db: Session = Depends(get_db),
+) -> list[AutomationWorkflowOut]:
+    """List automation workflows in this workspace."""
+    require_workspace_access(
+        db, workspace_id=workspace_id, account=account, min_role="member"
+    )
+    workflows = list(
+        db.scalars(
+            select(AutomationWorkflow)
+            .where(AutomationWorkflow.workspace_id == workspace_id)
+            .order_by(AutomationWorkflow.created_at.desc())
+        ).all()
+    )
+    return [AutomationWorkflowOut.model_validate(w) for w in workflows]
+
+
+@router.post(
+    "/api/automation/workflows/{workspace_id}/{workflow_id}/approve",
+    response_model=AutomationWorkflowOut,
+    tags=["automation"],
+)
+def approve_workflow_route(
+    workspace_id: UUID,
+    workflow_id: UUID,
+    payload: WorkflowApprovalRequest,
+    account: PlatformAccount = Depends(get_current_account),
+    db: Session = Depends(get_db),
+) -> AutomationWorkflowOut:
+    """Owner/admin approves or rejects a drafted workflow."""
+    require_workspace_access(
+        db, workspace_id=workspace_id, account=account, min_role="admin"
+    )
+    workspace = _get_workspace_or_404(db, workspace_id)
+    wf = get_workspace_workflow_or_404(
+        db, workspace_id=workspace.id, workflow_id=workflow_id
+    )
+    wf = approve_or_reject_workflow(
+        db,
+        workspace=workspace,
+        workflow=wf,
+        account=account,
+        decision=payload.decision,
+        note=payload.note,
+    )
+    db.commit()
+    db.refresh(wf)
+    return AutomationWorkflowOut.model_validate(wf)
+
+
+@router.post(
+    "/api/automation/workflows/{workspace_id}/{workflow_id}/pause",
+    response_model=AutomationWorkflowOut,
+    tags=["automation"],
+)
+def pause_workflow_route(
+    workspace_id: UUID,
+    workflow_id: UUID,
+    kill_switch: bool = Query(default=False),
+    account: PlatformAccount = Depends(get_current_account),
+    db: Session = Depends(get_db),
+) -> AutomationWorkflowOut:
+    """Owner/admin pauses or triggers kill switch on a workflow."""
+    require_workspace_access(
+        db, workspace_id=workspace_id, account=account, min_role="admin"
+    )
+    workspace = _get_workspace_or_404(db, workspace_id)
+    wf = get_workspace_workflow_or_404(
+        db, workspace_id=workspace.id, workflow_id=workflow_id
+    )
+    wf = pause_or_kill_workflow(
+        db,
+        workspace=workspace,
+        workflow=wf,
+        account=account,
+        kill_switch=kill_switch,
+    )
+    db.commit()
+    db.refresh(wf)
+    return AutomationWorkflowOut.model_validate(wf)
+
+
+@router.post(
+    "/api/automation/workflows/{workspace_id}/{workflow_id}/enable",
+    response_model=AutomationWorkflowOut,
+    tags=["automation"],
+)
+def enable_workflow_route(
+    workspace_id: UUID,
+    workflow_id: UUID,
+    account: PlatformAccount = Depends(get_current_account),
+    db: Session = Depends(get_db),
+) -> AutomationWorkflowOut:
+    """Owner/admin re-enables an approved workflow."""
+    require_workspace_access(
+        db, workspace_id=workspace_id, account=account, min_role="admin"
+    )
+    workspace = _get_workspace_or_404(db, workspace_id)
+    wf = get_workspace_workflow_or_404(
+        db, workspace_id=workspace.id, workflow_id=workflow_id
+    )
+    wf = enable_workflow(db, workspace=workspace, workflow=wf, account=account)
+    db.commit()
+    db.refresh(wf)
+    return AutomationWorkflowOut.model_validate(wf)
+
+
+@router.post(
+    "/api/automation/executions/{workspace_id}/{workflow_id}/run",
+    response_model=AutomationExecutionOut,
+    tags=["automation"],
+)
+def run_workflow_route(
+    workspace_id: UUID,
+    workflow_id: UUID,
+    payload: ExecutionRunRequest,
+    account: PlatformAccount = Depends(get_current_account),
+    db: Session = Depends(get_db),
+) -> AutomationExecutionOut:
+    """Run an automation workflow with approval gate, kill-switch check, idempotency, and retries."""
+    require_workspace_access(
+        db, workspace_id=workspace_id, account=account, min_role="member"
+    )
+    workspace = _get_workspace_or_404(db, workspace_id)
+    wf = get_workspace_workflow_or_404(
+        db, workspace_id=workspace.id, workflow_id=workflow_id
+    )
+    execution = execute_workflow(
+        db,
+        workspace=workspace,
+        workflow=wf,
+        account=account,
+        request=payload,
+    )
+    db.commit()
+    db.refresh(execution)
+    return AutomationExecutionOut.model_validate(execution)
+
+
+@router.get(
+    "/api/automation/executions/{workspace_id}",
+    response_model=list[AutomationExecutionOut],
+    tags=["automation"],
+)
+def list_executions_route(
+    workspace_id: UUID,
+    account: PlatformAccount = Depends(get_current_account),
+    db: Session = Depends(get_db),
+) -> list[AutomationExecutionOut]:
+    """List workflow execution history and failures for a workspace."""
+    require_workspace_access(
+        db, workspace_id=workspace_id, account=account, min_role="member"
+    )
+    executions = list(
+        db.scalars(
+            select(AutomationExecution)
+            .where(AutomationExecution.workspace_id == workspace_id)
+            .order_by(AutomationExecution.created_at.desc())
+            .limit(100)
+        ).all()
+    )
+    return [AutomationExecutionOut.model_validate(e) for e in executions]

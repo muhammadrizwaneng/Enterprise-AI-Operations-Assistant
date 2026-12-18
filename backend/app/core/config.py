@@ -92,6 +92,10 @@ class Settings(BaseSettings):
     openai_base_url: str = "https://api.openai.com/v1"
     anthropic_api_key: str | None = None
 
+    # Platform auth & session security (override AUTH_SECRET_KEY in .env)
+    auth_secret_key: str = "dev-local-only-change-auth-secret-key"
+    auth_token_ttl_hours: int = 24
+
 
 @lru_cache
 def get_settings() -> Settings:

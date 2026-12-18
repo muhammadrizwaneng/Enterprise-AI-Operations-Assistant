@@ -5,17 +5,30 @@ from app.db.session import engine
 
 # Import models so they register with Base.metadata
 from app.models import (  # noqa: F401
+    AnalysisReport,
+    AuditLog,
+    AutomationExecution,
+    AutomationWorkflow,
+    BusinessProfile,
+    BusinessRecord,
     Conversation,
     Customer,
+    DataImportJob,
     DocumentEmbedding,
+    IntegrationConnection,
     Message,
     Order,
     OrderItem,
     Payment,
+    PlatformAccount,
     Product,
     Role,
     SupportTicket,
+    TenantDocument,
+    TenantDocumentChunk,
     User,
+    Workspace,
+    WorkspaceMembership,
 )
 
 

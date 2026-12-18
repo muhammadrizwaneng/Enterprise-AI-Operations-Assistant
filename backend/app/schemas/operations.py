@@ -1,0 +1,310 @@
+"""Pydantic schemas for data import, integrations, analytics, AI reports, RAG, and automations."""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+from typing import Any, Literal
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+# --- Data Import ---
+class ImportPreviewResponse(BaseModel):
+    filename: str
+    source_type: str
+    total_rows: int
+    columns: list[str]
+    suggested_mapping: dict[str, str]
+    sample_rows: list[dict[str, Any]]
+    phi_detected: bool
+    warnings: list[str]
+
+
+class ImportRejectedRow(BaseModel):
+    row_number: int
+    raw_row: dict[str, Any]
+    reason: str
+
+
+class DataImportJobOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    workspace_id: UUID
+    filename: str
+    source_type: str
+    entity_type: str
+    status: str
+    total_rows: int
+    accepted_rows: int
+    rejected_rows: int
+    duplicate_rows: int
+    column_mapping: dict[str, str]
+    quality_warnings: list[str]
+    rejected_samples: list[dict[str, Any]]
+    phi_detected: bool
+    created_at: datetime
+
+
+class ImportCommitResponse(BaseModel):
+    job: DataImportJobOut
+    rejected_rows_detail: list[ImportRejectedRow]
+
+
+# --- Integrations ---
+class IntegrationUpsertRequest(BaseModel):
+    provider_key: str = Field(..., min_length=2, max_length=60)
+    display_name: str = Field(..., min_length=2, max_length=120)
+    status: Literal["connected", "disconnected", "mock"] = "mock"
+    consent_granted: bool = True
+    config: dict[str, Any] = Field(default_factory=dict)
+
+
+class IntegrationOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    workspace_id: UUID
+    provider_key: str
+    display_name: str
+    status: str
+    consent_granted: bool
+    config: dict[str, Any]
+    last_synced_at: datetime | None
+    created_at: datetime
+
+
+# --- Analytics ---
+class MetricDefinitionOut(BaseModel):
+    key: str
+    name: str
+    formula: str
+    returns_treatment: str
+    cancellations_treatment: str
+    currency: str
+    timezone: str
+
+
+class ProductPerformanceOut(BaseModel):
+    item_name: str
+    sku: str | None
+    units_sold: int
+    revenue: float
+    stock_quantity: int | None = None
+
+
+class LowStockItemOut(BaseModel):
+    external_id: str
+    item_name: str
+    sku: str | None
+    stock_quantity: int
+    reorder_level: int
+
+
+class DailyTrendOut(BaseModel):
+    date: str
+    orders_count: int
+    net_sales: float
+
+
+class DataFreshnessOut(BaseModel):
+    latest_record_date: date | None
+    latest_import_at: datetime | None
+    import_jobs_count: int
+
+
+class DataCoverageOut(BaseModel):
+    min_record_date: date | None
+    max_record_date: date | None
+    total_records: int
+    total_rejected_rows_history: int
+    quality_warnings: list[str]
+
+
+class AnalyticsSummaryOut(BaseModel):
+    workspace_id: UUID
+    currency: str
+    timezone: str
+    completed_orders_count: int
+    cancelled_orders_count: int
+    returned_orders_count: int
+    pending_orders_count: int
+    gross_sales: float
+    returns_refunds_amount: float
+    cancelled_amount: float
+    net_sales: float
+    average_order_value: float
+    top_products: list[ProductPerformanceOut]
+    category_breakdown: dict[str, float]
+    low_stock_items: list[LowStockItemOut]
+    daily_trends: list[DailyTrendOut]
+    data_freshness: DataFreshnessOut
+    coverage: DataCoverageOut
+
+
+# --- AI Analysis & Reports ---
+class ObservedFactOut(BaseModel):
+    statement: str
+    metric_key: str
+    value: float | int | str
+    evidence_source: str
+
+
+class RecommendationOut(BaseModel):
+    title: str
+    priority: Literal["high", "medium", "low"]
+    rationale: str
+    suggested_template_key: str | None = None
+    requires_human_approval: bool = True
+
+
+class AIAnalysisRequest(BaseModel):
+    title: str | None = Field(default=None, max_length=200)
+    use_llm: bool = Field(
+        default=False,
+        description="When true, uses configured LLMProvider to narrate validated metrics; falls back safely if offline.",
+    )
+
+
+class AnalysisReportOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    workspace_id: UUID
+    title: str
+    overview: str
+    observed_facts: list[dict[str, Any]]
+    assumptions: list[str]
+    data_quality_warnings: list[str]
+    strengths: list[str]
+    risks: list[str]
+    bottlenecks: list[str]
+    opportunities: list[str]
+    recommendations: list[dict[str, Any]]
+    metrics_snapshot: dict[str, Any]
+    model: str
+    provider: str
+    created_at: datetime
+
+
+# --- Tenant-Scoped RAG Documents ---
+class TenantDocIngestRequest(BaseModel):
+    title: str = Field(..., min_length=1, max_length=255)
+    doc_type: Literal["sop", "policy", "product_guide", "other"] = "sop"
+    content: str = Field(..., min_length=10, max_length=100_000)
+    allowed_roles: list[Literal["owner", "admin", "member"]] = Field(
+        default_factory=lambda: ["owner", "admin", "member"]
+    )
+
+
+class TenantDocOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    workspace_id: UUID
+    title: str
+    doc_type: str
+    allowed_roles: list[str]
+    chunk_count: int
+    created_at: datetime
+
+
+class TenantRagAskRequest(BaseModel):
+    question: str = Field(..., min_length=2, max_length=2000)
+    top_k: int = Field(default=4, ge=1, le=10)
+    min_similarity: float = Field(default=0.1, ge=0.0, le=1.0)
+    use_llm: bool = Field(default=False)
+
+
+class TenantRagSourceOut(BaseModel):
+    document_id: UUID
+    document_title: str
+    doc_type: str
+    chunk_index: int
+    similarity: float
+    chunk_text: str
+
+
+class TenantRagAskResponse(BaseModel):
+    workspace_id: UUID
+    question: str
+    answer: str
+    model: str
+    provider: str
+    sources: list[TenantRagSourceOut]
+
+
+# --- Automations & Executions ---
+class AutomationTemplateOut(BaseModel):
+    template_key: str
+    name: str
+    description: str
+    trigger_type: str
+    default_condition: dict[str, Any]
+    default_action: dict[str, Any]
+    requires_approval: bool
+
+
+class WorkflowDraftRequest(BaseModel):
+    template_key: str
+    name: str | None = Field(default=None, max_length=150)
+    condition_config: dict[str, Any] = Field(default_factory=dict)
+    action_config: dict[str, Any] = Field(default_factory=dict)
+    max_retries: int = Field(default=2, ge=0, le=5)
+    rate_limit_per_hour: int = Field(default=10, ge=1, le=100)
+
+
+class WorkflowApprovalRequest(BaseModel):
+    decision: Literal["approve", "reject"]
+    note: str | None = None
+
+
+class AutomationWorkflowOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    workspace_id: UUID
+    template_key: str
+    name: str
+    description: str
+    trigger_type: str
+    condition_config: dict[str, Any]
+    action_config: dict[str, Any]
+    requires_approval: bool
+    approval_status: str
+    approved_by_id: UUID | None
+    approved_at: datetime | None
+    is_enabled: bool
+    is_paused: bool
+    kill_switch_triggered: bool
+    max_retries: int
+    rate_limit_per_hour: int
+    created_at: datetime
+
+
+class ExecutionRunRequest(BaseModel):
+    idempotency_key: str = Field(..., min_length=3, max_length=120)
+    trigger_payload: dict[str, Any] = Field(default_factory=dict)
+    simulate_transient_failures: int = Field(
+        default=0,
+        ge=0,
+        le=5,
+        description="Optional test helper to simulate transient failures before retry.",
+    )
+
+
+class AutomationExecutionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    workspace_id: UUID
+    workflow_id: UUID
+    idempotency_key: str
+    status: str
+    attempt_count: int
+    trigger_payload: dict[str, Any]
+    result_payload: dict[str, Any]
+    error_message: str | None
+    created_at: datetime
+    completed_at: datetime | None

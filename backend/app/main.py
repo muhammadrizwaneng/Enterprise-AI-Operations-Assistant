@@ -7,6 +7,9 @@ from fastapi.responses import RedirectResponse
 
 from app.api.chat import router as chat_router
 from app.api.db_browser import router as db_browser_router
+from app.api.demo import router as demo_router
+from app.api.platform_auth import router as platform_auth_router
+from app.api.platform_ops import router as platform_ops_router
 from app.api.rag import router as rag_router
 from app.api.routes import router
 from app.api.search import router as search_router
@@ -38,9 +41,12 @@ app = FastAPI(
 
 app.include_router(router)
 app.include_router(db_browser_router)
+app.include_router(demo_router)
 app.include_router(chat_router)
 app.include_router(search_router)
 app.include_router(rag_router)
+app.include_router(platform_auth_router)
+app.include_router(platform_ops_router)
 
 
 @app.get("/", tags=["root"])
@@ -48,6 +54,11 @@ def root() -> dict[str, str]:
     """Root welcome endpoint."""
     return {
         "message": f"Welcome to {settings.app_name}",
+        "platform": "/platform",
+        "demo": "/demo",
+        "ui": "/ui",
+        "rag_ui": "/rag-ui",
+        "guide": "/guide",
         "db_browser": "/db",
         "chat": "/api/v1/chat",
         "semantic_search": "/api/v1/search/semantic",

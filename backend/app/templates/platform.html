@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Universal AI Business Operations Platform</title>
+  <style>
+    :root {
+      --navy:#10243e; --ink:#17243a; --muted:#5c6b7e; --line:#dce4ee;
+      --panel:#ffffff; --bg:#f3f6fa; --green:#167d64; --green-soft:#eaf5f1;
+      --amber:#9a6700; --amber-soft:#fff8e6; --danger:#b42318; --danger-soft:#fff2f1;
+      --shadow:0 12px 32px rgba(16,36,62,.08);
+    }
+    *{box-sizing:border-box}
+    body{margin:0;font-family:Inter,"Segoe UI",sans-serif;color:var(--ink);background:var(--bg)}
+    button,input,select,textarea{font:inherit}
+    .shell{max-width:1380px;margin:0 auto;padding:18px 22px 42px}
+    .topbar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:16px}
+    .brand{display:flex;align-items:center;gap:12px}
+    .logo{width:42px;height:42px;border-radius:12px;background:var(--navy);color:#fff;display:grid;place-items:center;font-weight:800}
+    .brand h1{margin:0;font-size:18px}.brand p{margin:2px 0 0;font-size:12px;color:var(--muted)}
+    .navlinks{display:flex;gap:8px;flex-wrap:wrap}
+    .navlinks a{border:1px solid var(--line);background:#fff;border-radius:10px;padding:7px 11px;text-decoration:none;color:var(--ink);font-size:13px}
+    .grid{display:grid;grid-template-columns:250px minmax(0,1fr);gap:16px}
+    .sidebar,.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow)}
+    .sidebar{padding:12px;height:fit-content;position:sticky;top:16px}
+    .tab{width:100%;text-align:left;border:0;background:transparent;padding:10px 12px;border-radius:10px;cursor:pointer;color:var(--muted);font-weight:600;margin-bottom:4px}
+    .tab:hover{background:#f2f5f9;color:var(--ink)}
+    .tab.active{background:var(--navy);color:#fff}
+    .pane{display:none;padding:20px}.pane.active{display:block}
+    h2{margin:0 0 6px;font-size:18px}
+    .sub{margin:0 0 16px;color:var(--muted);font-size:13px}
+    .row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:12px}
+    .row-3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:12px}
+    label{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--muted);font-weight:600}
+    input,select,textarea{border:1px solid var(--line);border-radius:10px;padding:9px 11px;color:var(--ink);background:#fff}
+    textarea{min-height:80px;resize:vertical}
+    .btn{border:0;border-radius:10px;padding:9px 14px;cursor:pointer;font-weight:700;font-size:13px}
+    .btn-primary{background:var(--navy);color:#fff}
+    .btn-green{background:var(--green);color:#fff}
+    .btn-danger{background:var(--danger);color:#fff}
+    .btn-ghost{background:#fff;border:1px solid var(--line);color:var(--ink)}
+    .kpi-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:14px 0}
+    .kpi{border:1px solid var(--line);border-radius:12px;padding:12px;background:#fafcff}
+    .kpi span{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+    .kpi strong{display:block;font-size:20px;margin-top:4px}
+    .box{border:1px solid var(--line);border-radius:12px;padding:14px;margin-top:12px;background:#fcfdff}
+    .badge{display:inline-block;padding:3px 8px;border-radius:999px;font-size:11px;font-weight:700}
+    .b-ok{background:var(--green-soft);color:var(--green)}
+    .b-warn{background:var(--amber-soft);color:var(--amber)}
+    .b-err{background:var(--danger-soft);color:var(--danger)}
+    pre{background:#0f1d30;color:#e7eef7;padding:12px;border-radius:10px;overflow:auto;font-size:12px;max-height:280px}
+    .status-bar{margin-bottom:12px;padding:10px 14px;border-radius:12px;background:#fff;border:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;font-size:13px}
+    @media (max-width:920px){.grid,.row,.row-3,.kpi-grid{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+<div class="shell">
+  <div class="topbar">
+    <div class="brand">
+      <div class="logo">OP</div>
+      <div>
+        <h1>Universal AI Business Operations Platform</h1>
+        <p>Tenant-isolated · Deterministic Metrics · Grounded AI · Approval-Gated Automations</p>
+      </div>
+    </div>
+    <div class="navlinks">
+      <a href="/ui">Legacy Chat UI</a>
+      <a href="/rag-ui">Policy RAG</a>
+      <a href="/db">DB Browser</a>
+      <a href="/docs">OpenAPI Docs</a>
+    </div>
+  </div>
+
+  <div class="status-bar">
+    <div>
+      <strong>Session:</strong> <span id="sessionInfo">Not signed in</span>
+      &nbsp;|&nbsp;
+      <strong>Active Workspace:</strong>
+      <select id="workspaceSelect" style="padding:4px 8px;min-width:200px"></select>
+    </div>
+    <div id="flashMsg" style="font-weight:600;color:var(--green)"></div>
+  </div>
+
+  <div class="grid">
+    <aside class="sidebar">
+      <button class="tab active" data-tab="auth">1. Account & Workspace</button>
+      <button class="tab" data-tab="onboarding">2. Onboarding & Discovery</button>
+      <button class="tab" data-tab="import">3. Data Import & Quality</button>
+      <button class="tab" data-tab="analytics">4. Analytics Dashboard</button>
+      <button class="tab" data-tab="analysis">5. AI Analysis & Export</button>
+      <button class="tab" data-tab="rag">6. Business Knowledge RAG</button>
+      <button class="tab" data-tab="automation">7. Automations & Approvals</button>
+    </aside>
+
+    <main class="card">
+      <!-- 1. Auth & Workspace -->
+      <section class="pane active" id="pane-auth">
+        <h2>Account & Tenant Workspace</h2>
+        <p class="sub">Sign in or register, then create a business workspace with explicit data-use consent.</p>
+        <div class="row">
+          <div class="box">
+            <h3>Register / Login</h3>
+            <label>Email <input id="authEmail" placeholder="owner@business.local" /></label><br/>
+            <label>Full Name (register) <input id="authName" placeholder="Business Owner" /></label><br/>
+            <label>Password (8+ chars) <input id="authPass" type="password" placeholder="StrongPass123" /></label><br/>
+            <div style="display:flex;gap:8px;margin-top:8px">
+              <button class="btn btn-primary" onclick="registerUser()">Register</button>
+              <button class="btn btn-green" onclick="loginUser()">Login</button>
+            </div>
+          </div>
+          <div class="box">
+            <h3>Create Workspace</h3>
+            <label>Business Name <input id="wsName" placeholder="Al-Shifa Medical Store" /></label><br/>
+            <label>Industry
+              <select id="wsIndustry">
+                <option value="medical_store">Medical Store / Pharmacy (no patient PHI)</option>
+                <option value="ecommerce">E-commerce</option>
+                <option value="wholesale_retail">Wholesale / Retail</option>
+                <option value="restaurant">Restaurant</option>
+                <option value="agency">AI / Content Agency</option>
+                <option value="other">Other</option>
+              </select>
+            </label><br/>
+            <div class="row">
+              <label>Currency <input id="wsCurrency" value="USD" /></label>
+              <label>Timezone <input id="wsTimezone" value="UTC" /></label>
+            </div>
+            <label style="flex-direction:row;align-items:center;gap:8px;margin:8px 0">
+              <input id="wsTerms" type="checkbox" checked /> I accept tenant data-use & privacy terms
+            </label>
+            <button class="btn btn-green" onclick="createWorkspace()">Create Workspace</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. Onboarding & Discovery -->
+      <section class="pane" id="pane-onboarding">
+        <h2>Universal Business Onboarding & Discovery Agent</h2>
+        <p class="sub">Confirmed facts, owner assumptions, unknowns, and AI hypotheses are tracked separately.</p>
+        <div class="row">
+          <label>Products / Services (comma-separated) <input id="profProducts" placeholder="OTC medicines, Supplements" /></label>
+          <label>Sales Channels (comma-separated) <input id="profChannels" placeholder="Walk-in Counter, Online" /></label>
+        </div>
+        <div class="row">
+          <label>Data Sources (comma-separated) <input id="profSources" placeholder="POS CSV Export, Excel Stock Sheet" /></label>
+          <label>Pain Points (comma-separated) <input id="profPain" placeholder="Manual daily sales report, Stockouts" /></label>
+        </div>
+        <div class="row">
+          <label>Owner Assumptions (comma-separated) <input id="profAssumptions" placeholder="Weekend demand is 30% higher" /></label>
+          <label>Discovery Notes / Answers <input id="discNotes" placeholder="We run 2 branches and want low-stock alerts." /></label>
+        </div>
+        <div style="display:flex;gap:8px;margin-bottom:12px">
+          <button class="btn btn-primary" onclick="saveProfile()">Save Profile</button>
+          <button class="btn btn-green" onclick="runDiscovery()">Run Discovery Agent</button>
+        </div>
+        <pre id="profileOutput">Save or load a workspace profile to view confirmed facts vs unknowns.</pre>
+      </section>
+
+      <!-- 3. Data Import -->
+      <section class="pane" id="pane-import">
+        <h2>CSV / Excel Data Import & Quality Warnings</h2>
+        <p class="sub">Preview mappings, inspect rejected row reasons, or load safe synthetic demo data.</p>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px">
+          <input type="file" id="importFile" accept=".csv,.xlsx" />
+          <button class="btn btn-ghost" onclick="previewImport()">Preview File</button>
+          <button class="btn btn-primary" onclick="commitImport()">Commit Import</button>
+          <button class="btn btn-green" onclick="loadSynthetic()">Load Synthetic Industry Demo Data</button>
+        </div>
+        <pre id="importOutput">Upload a CSV/XLSX file or load synthetic industry data.</pre>
+      </section>
+
+      <!-- 4. Analytics -->
+      <section class="pane" id="pane-analytics">
+        <h2>Deterministic Business Analytics</h2>
+        <p class="sub">All numbers below are calculated deterministically by SQL/Python over your tenant records.</p>
+        <button class="btn btn-primary" onclick="loadAnalytics()">Refresh Analytics</button>
+        <div class="kpi-grid">
+          <div class="kpi"><span>Net Sales</span><strong id="kpiNet">-</strong></div>
+          <div class="kpi"><span>Gross Sales</span><strong id="kpiGross">-</strong></div>
+          <div class="kpi"><span>Avg Order Value</span><strong id="kpiAov">-</strong></div>
+          <div class="kpi"><span>Low-Stock Items</span><strong id="kpiStock">-</strong></div>
+        </div>
+        <pre id="analyticsOutput">Click Refresh Analytics to compute metrics.</pre>
+      </section>
+
+      <!-- 5. AI Analysis -->
+      <section class="pane" id="pane-analysis">
+        <h2>Grounded AI Analysis & Export</h2>
+        <p class="sub">Numeric claims strictly trace to deterministic metrics; assumptions are explicitly labelled.</p>
+        <div style="display:flex;gap:8px;margin-bottom:12px">
+          <button class="btn btn-green" onclick="generateAnalysis(false)">Generate Grounded Report</button>
+          <button class="btn btn-primary" onclick="generateAnalysis(true)">Generate with Local LLM Narration</button>
+          <button class="btn btn-ghost" onclick="exportLatestReport()">Export Markdown</button>
+        </div>
+        <pre id="analysisOutput">Generate a report to inspect observed facts, risks, bottlenecks, and recommendations.</pre>
+      </section>
+
+      <!-- 6. Tenant RAG -->
+      <section class="pane" id="pane-rag">
+        <h2>Tenant-Scoped Business Knowledge (RAG)</h2>
+        <p class="sub">Documents are strictly isolated to your workspace and filtered by user role.</p>
+        <div class="row">
+          <div class="box">
+            <h3>Ingest SOP / Policy</h3>
+            <label>Title <input id="docTitle" placeholder="Store Return Policy" /></label><br/>
+            <label>Content <textarea id="docContent" placeholder="Returns are accepted within 14 days with original receipt..."></textarea></label><br/>
+            <button class="btn btn-primary" onclick="ingestDoc()">Ingest Document</button>
+          </div>
+          <div class="box">
+            <h3>Ask Knowledge Base</h3>
+            <label>Question <input id="ragQuestion" placeholder="What is our return window?" /></label><br/>
+            <button class="btn btn-green" onclick="askTenantRag()">Ask Tenant RAG</button>
+            <pre id="ragOutput" style="margin-top:10px">Ask a question after ingesting a policy or SOP.</pre>
+          </div>
+        </div>
+      </section>
+
+      <!-- 7. Automation -->
+      <section class="pane" id="pane-automation">
+        <h2>Controlled Automations, Approval Inbox & Kill Switch</h2>
+        <p class="sub">Only controlled templates are allowed. Unapproved or paused workflows cannot execute.</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+          <select id="templateSelect" style="min-width:260px">
+            <option value="low_stock_alert">Low-Stock & Reorder Alert</option>
+            <option value="daily_ops_summary">Daily Operations Summary</option>
+            <option value="deadline_or_sla_reminder">Pending Order / SLA Reminder</option>
+            <option value="refund_review_action">Refund / Financial Adjustment (High Risk)</option>
+          </select>
+          <button class="btn btn-primary" onclick="draftWorkflow()">Draft Workflow</button>
+          <button class="btn btn-ghost" onclick="loadWorkflows()">Refresh Workflows & Logs</button>
+        </div>
+        <div id="workflowList"></div>
+        <pre id="executionOutput" style="margin-top:12px">Execution history will appear here.</pre>
+      </section>
+    </main>
+  </div>
+</div>
+
+<script>
+let token = localStorage.getItem('platform_token') || '';
+let currentWorkspaceId = localStorage.getItem('platform_ws') || '';
+let latestReportId = '';
+
+document.querySelectorAll('.tab').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.pane').forEach(p => p.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('pane-' + btn.dataset.tab).classList.add('active');
+  });
+});
+
+document.getElementById('workspaceSelect').addEventListener('change', (e) => {
+  currentWorkspaceId = e.target.value;
+  localStorage.setItem('platform_ws', currentWorkspaceId);
+});
+
+function flash(msg, isErr=false) {
+  const el = document.getElementById('flashMsg');
+  el.style.color = isErr ? 'var(--danger)' : 'var(--green)';
+  el.textContent = msg;
+}
+
+async function api(path, opts={}) {
+  const headers = opts.headers || {};
+  if (token) headers['Authorization'] = 'Bearer ' + token;
+  if (opts.json !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    opts.body = JSON.stringify(opts.json);
+    delete opts.json;
+  }
+  const res = await fetch(path, { ...opts, headers });
+  const text = await res.text();
+  let data = text;
+  try { data = JSON.parse(text); } catch {}
+  if (!res.ok) {
+    const err = (data && data.detail) ? data.detail : text;
+    flash(String(err), true);
+    throw new Error(String(err));
+  }
+  return data;
+}
+
+async function refreshSession() {
+  if (!token) return;
+  try {
+    const me = await api('/api/auth/me');
+    document.getElementById('sessionInfo').textContent = `${me.full_name} (${me.email})`;
+    const workspaces = await api('/api/workspaces');
+    const sel = document.getElementById('workspaceSelect');
+    sel.innerHTML = '';
+    workspaces.forEach(w => {
+      const opt = document.createElement('option');
+      opt.value = w.id;
+      opt.textContent = `${w.name} [${w.industry}] (${w.role})`;
+      sel.appendChild(opt);
+    });
+    if (workspaces.length) {
+      if (!currentWorkspaceId || !workspaces.some(w => w.id === currentWorkspaceId)) {
+        currentWorkspaceId = workspaces[0].id;
+      }
+      sel.value = currentWorkspaceId;
+      localStorage.setItem('platform_ws', currentWorkspaceId);
+    }
+  } catch {}
+}
+
+async function registerUser() {
+  const data = await api('/api/auth/register', {
+    method: 'POST',
+    json: {
+      email: document.getElementById('authEmail').value,
+      full_name: document.getElementById('authName').value || 'Owner',
+      password: document.getElementById('authPass').value,
+    }
+  });
+  token = data.access_token;
+  localStorage.setItem('platform_token', token);
+  flash('Registered & signed in');
+  await refreshSession();
+}
+
+async function loginUser() {
+  const data = await api('/api/auth/login', {
+    method: 'POST',
+    json: {
+      email: document.getElementById('authEmail').value,
+      password: document.getElementById('authPass').value,
+    }
+  });
+  token = data.access_token;
+  localStorage.setItem('platform_token', token);
+  flash('Signed in');
+  await refreshSession();
+}
+
+async function createWorkspace() {
+  const ws = await api('/api/workspaces', {
+    method: 'POST',
+    json: {
+      name: document.getElementById('wsName').value,
+      industry: document.getElementById('wsIndustry').value,
+      currency: document.getElementById('wsCurrency').value || 'USD',
+      timezone: document.getElementById('wsTimezone').value || 'UTC',
+      data_use_terms_accepted: document.getElementById('wsTerms').checked,
+    }
+  });
+  currentWorkspaceId = ws.id;
+  localStorage.setItem('platform_ws', currentWorkspaceId);
+  flash('Workspace created');
+  await refreshSession();
+}
+
+const splitCsv = (id) => document.getElementById(id).value.split(',').map(s => s.trim()).filter(Boolean);
+
+async function saveProfile() {
+  const prof = await api(`/api/business-profile/${currentWorkspaceId}`, {
+    method: 'PUT',
+    json: {
+      products_services: splitCsv('profProducts'),
+      sales_channels: splitCsv('profChannels'),
+      data_sources: splitCsv('profSources'),
+      pain_points: splitCsv('profPain'),
+      owner_assumptions: splitCsv('profAssumptions'),
+    }
+  });
+  document.getElementById('profileOutput').textContent = JSON.stringify(prof, null, 2);
+  flash('Profile saved');
+}
+
+async function runDiscovery() {
+  const res = await api(`/api/business-profile/${currentWorkspaceId}/discover`, {
+    method: 'POST',
+    json: { notes: document.getElementById('discNotes').value, use_llm: false }
+  });
+  document.getElementById('profileOutput').textContent = JSON.stringify(res, null, 2);
+  flash('Discovery completed');
+}
+
+async function previewImport() {
+  const f = document.getElementById('importFile').files[0];
+  if (!f) return flash('Choose a CSV or XLSX file first', true);
+  const fd = new FormData();
+  fd.append('file', f);
+  const res = await api(`/api/data-import/${currentWorkspaceId}/preview`, { method: 'POST', body: fd });
+  document.getElementById('importOutput').textContent = JSON.stringify(res, null, 2);
+  flash('Preview generated');
+}
+
+async function commitImport() {
+  const f = document.getElementById('importFile').files[0];
+  if (!f) return flash('Choose a CSV or XLSX file first', true);
+  const fd = new FormData();
+  fd.append('file', f);
+  const res = await api(`/api/data-import/${currentWorkspaceId}/commit`, { method: 'POST', body: fd });
+  document.getElementById('importOutput').textContent = JSON.stringify(res, null, 2);
+  flash(`Imported ${res.job.accepted_rows} row(s)`);
+}
+
+async function loadSynthetic() {
+  const res = await api(`/api/data-import/${currentWorkspaceId}/synthetic`, { method: 'POST' });
+  document.getElementById('importOutput').textContent = JSON.stringify(res, null, 2);
+  flash(`Loaded ${res.job.accepted_rows} synthetic rows`);
+}
+
+async function loadAnalytics() {
+  const res = await api(`/api/analytics/${currentWorkspaceId}/summary`);
+  document.getElementById('kpiNet').textContent = `${res.currency} ${res.net_sales.toFixed(2)}`;
+  document.getElementById('kpiGross').textContent = `${res.currency} ${res.gross_sales.toFixed(2)}`;
+  document.getElementById('kpiAov').textContent = `${res.currency} ${res.average_order_value.toFixed(2)}`;
+  document.getElementById('kpiStock').textContent = String(res.low_stock_items.length);
+  document.getElementById('analyticsOutput').textContent = JSON.stringify(res, null, 2);
+  flash('Analytics updated');
+}
+
+async function generateAnalysis(useLlm) {
+  const res = await api(`/api/ai/analysis/${currentWorkspaceId}`, {
+    method: 'POST',
+    json: { use_llm: useLlm }
+  });
+  latestReportId = res.id;
+  document.getElementById('analysisOutput').textContent = JSON.stringify(res, null, 2);
+  flash('Grounded analysis report saved');
+}
+
+async function exportLatestReport() {
+  if (!latestReportId) return flash('Generate a report first', true);
+  const md = await api(`/api/reports/${currentWorkspaceId}/${latestReportId}/export?format=markdown`);
+  document.getElementById('analysisOutput').textContent = md;
+  flash('Exported Markdown');
+}
+
+async function ingestDoc() {
+  const res = await api(`/api/documents/${currentWorkspaceId}/ingest`, {
+    method: 'POST',
+    json: {
+      title: document.getElementById('docTitle').value,
+      content: document.getElementById('docContent').value,
+      doc_type: 'sop',
+      allowed_roles: ['owner', 'admin', 'member'],
+    }
+  });
+  document.getElementById('ragOutput').textContent = JSON.stringify(res, null, 2);
+  flash('Document ingested');
+}
+
+async function askTenantRag() {
+  const res = await api(`/api/documents/${currentWorkspaceId}/ask`, {
+    method: 'POST',
+    json: { question: document.getElementById('ragQuestion').value, use_llm: false }
+  });
+  document.getElementById('ragOutput').textContent = JSON.stringify(res, null, 2);
+}
+
+async function draftWorkflow() {
+  await api(`/api/automation/workflows/${currentWorkspaceId}`, {
+    method: 'POST',
+    json: { template_key: document.getElementById('templateSelect').value }
+  });
+  flash('Workflow drafted (awaiting approval)');
+  await loadWorkflows();
+}
+
+async function loadWorkflows() {
+  const wfs = await api(`/api/automation/workflows/${currentWorkspaceId}`);
+  const box = document.getElementById('workflowList');
+  box.innerHTML = '';
+  wfs.forEach(w => {
+    const div = document.createElement('div');
+    div.className = 'box';
+    div.innerHTML = `<strong>${w.name}</strong> <span class="badge ${w.approval_status === 'approved' ? 'b-ok' : 'b-warn'}">${w.approval_status}</span> ${w.is_paused ? '<span class="badge b-err">PAUSED</span>' : ''}
+      <div style="font-size:12px;color:var(--muted);margin:6px 0">${w.description}</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn btn-green" onclick="approveWf('${w.id}')">Approve</button>
+        <button class="btn btn-primary" onclick="runWf('${w.id}')">Run Now</button>
+        <button class="btn btn-danger" onclick="pauseWf('${w.id}')">Kill Switch / Pause</button>
+      </div>`;
+    box.appendChild(div);
+  });
+  const execs = await api(`/api/automation/executions/${currentWorkspaceId}`);
+  document.getElementById('executionOutput').textContent = JSON.stringify(execs, null, 2);
+}
+
+async function approveWf(id) {
+  await api(`/api/automation/workflows/${currentWorkspaceId}/${id}/approve`, {
+    method: 'POST',
+    json: { decision: 'approve' }
+  });
+  flash('Workflow approved');
+  await loadWorkflows();
+}
+
+async function pauseWf(id) {
+  await api(`/api/automation/workflows/${currentWorkspaceId}/${id}/pause?kill_switch=true`, { method: 'POST' });
+  flash('Kill switch activated');
+  await loadWorkflows();
+}
+
+async function runWf(id) {
+  const key = 'ui-' + Date.now();
+  const res = await api(`/api/automation/executions/${currentWorkspaceId}/${id}/run`, {
+    method: 'POST',
+    json: { idempotency_key: key }
+  });
+  flash(`Execution status: ${res.status}`);
+  await loadWorkflows();
+}
+
+refreshSession();
+</script>
+</body>
+</html>
