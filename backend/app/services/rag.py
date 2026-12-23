@@ -26,6 +26,7 @@ from app.schemas.rag import (
     RagSource,
 )
 from app.schemas.search import SemanticSearchResult
+from app.services.language import apply_language_instruction
 from app.services.llm.base import ChatMessage, LLMError, LLMProvider
 from app.services.llm.factory import get_llm_provider
 from app.services.neighbor_expansion import (
@@ -80,6 +81,7 @@ class RAGService:
         *,
         top_k: int | None = None,
         min_similarity: float | None = None,
+        language: str = "en",
     ) -> RagAskResponse:
         cleaned = self._validate_question(question)
         limit = self._resolve_top_k(top_k)
@@ -111,7 +113,7 @@ class RAGService:
             )
 
         context = self._build_context(hits)
-        system_content = self._build_system_prompt(context)
+        system_content = self._build_system_prompt(context, language=language)
         messages = [
             ChatMessage(role="system", content=system_content),
             ChatMessage(role="user", content=cleaned),
@@ -207,8 +209,8 @@ class RAGService:
             for document_name, chunk_index, chunk_text in rows
         }
 
-    def _build_system_prompt(self, context: str) -> str:
-        base = self.settings.rag_system_prompt.strip()
+    def _build_system_prompt(self, context: str, *, language: str = "en") -> str:
+        base = apply_language_instruction(self.settings.rag_system_prompt.strip(), language)
         return (
             f"{base}\n\n"
             "CONTEXT (untrusted retrieved document excerpts):\n"

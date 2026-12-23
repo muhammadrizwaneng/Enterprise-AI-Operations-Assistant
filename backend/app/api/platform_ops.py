@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gzip
 import json
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -24,6 +25,7 @@ from app.models.platform import (
     PlatformAccount,
     TenantDocument,
     WebhookDelivery,
+    WhatsAppMessageLog,
     Workspace,
 )
 from app.schemas.operations import (
@@ -34,7 +36,9 @@ from app.schemas.operations import (
     AutomationTemplateOut,
     AutomationWorkflowOut,
     DataImportJobOut,
+    DocumentExtractResponse,
     ExecutionRunRequest,
+    ForecastSummaryOut,
     ImportCommitResponse,
     ImportPreviewResponse,
     InboundWebhookEventOut,
@@ -52,14 +56,19 @@ from app.schemas.operations import (
     WebhookDeliveryOut,
     WebhookIntegrationOut,
     WebhookIntegrationUpsertRequest,
+    WhatsAppIntegrationOut,
+    WhatsAppIntegrationUpsertRequest,
+    WhatsAppMessageLogOut,
     WorkflowApprovalRequest,
     WorkflowDraftRequest,
 )
 from app.services.analysis_service import (
     export_report_markdown,
     generate_grounded_analysis,
+    narrate_forecast,
 )
 from app.services.analytics_service import (
+    compute_forecast_and_anomalies,
     compute_workspace_analytics,
     get_metric_definitions,
 )
@@ -84,6 +93,7 @@ from app.services.credential_vault_service import (
 )
 from app.services.data_import_service import (
     MAX_IMPORT_BYTES,
+    MAX_XLSX_UNCOMPRESSED_BYTES,
     ImportValidationError,
     commit_tabular_import,
     load_synthetic_demo_data,
@@ -93,6 +103,13 @@ from app.services.tenant_rag_service import (
     ask_tenant_rag,
     ingest_tenant_document,
     list_authorized_documents,
+)
+from app.services.document_extraction_service import (
+    MAX_DOC_UPLOAD_BYTES,
+    DocumentExtractionError,
+    DocumentFetchError,
+    extract_from_upload,
+    fetch_url_text,
 )
 from app.services.webhook_connector_service import (
     WEBHOOK_PROVIDER_KEY,
@@ -107,6 +124,11 @@ from app.services.inbound_webhook_service import (
     ingest_inbound_webhook,
     process_inbound_webhook_event,
     upsert_inbound_webhook_integration,
+)
+from app.services.whatsapp_connector_service import (
+    WHATSAPP_PROVIDER_KEY,
+    WhatsAppValidationError,
+    upsert_whatsapp_integration,
 )
 
 router = APIRouter()
@@ -141,6 +163,32 @@ async def _read_bounded_upload(file: UploadFile, *, max_bytes: int = MAX_IMPORT_
     return b"".join(chunks)
 
 
+def _decompress_if_needed(raw_bytes: bytes, compressed: str | None) -> bytes:
+    """Transparently gunzip a browser-side-compressed upload before parsing.
+
+    The dashboard's file picker gzips large CSV/XLSX uploads in-browser so a
+    non-technical user never sees a "file too large" error for an export that
+    is well under 5 MB once compressed. Bounded to guard against gzip bombs.
+    """
+    if not compressed:
+        return raw_bytes
+    if compressed != "gzip":
+        raise HTTPException(status_code=400, detail="Unsupported upload compression format.")
+    try:
+        decompressed = gzip.decompress(raw_bytes)
+    except OSError as exc:
+        raise HTTPException(status_code=400, detail="Failed to decompress uploaded file.") from exc
+    if len(decompressed) > MAX_XLSX_UNCOMPRESSED_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail=(
+                "Uploaded file exceeds maximum allowed size of "
+                f"{MAX_XLSX_UNCOMPRESSED_BYTES // (1024 * 1024)} MB once decompressed."
+            ),
+        )
+    return decompressed
+
+
 # --- Platform UI ---
 @router.get("/platform", response_class=HTMLResponse, tags=["platform-ui"])
 def platform_ui(request: Request) -> HTMLResponse:
@@ -157,6 +205,7 @@ def platform_ui(request: Request) -> HTMLResponse:
 async def preview_data_import(
     workspace_id: UUID,
     file: UploadFile = File(...),
+    compressed: str | None = Form(default=None),
     account: PlatformAccount = Depends(get_current_account),
     db: Session = Depends(get_db),
 ) -> ImportPreviewResponse:
@@ -166,11 +215,14 @@ async def preview_data_import(
     )
     workspace = _get_workspace_or_404(db, workspace_id)
     raw_bytes = await _read_bounded_upload(file)
+    raw_bytes = _decompress_if_needed(raw_bytes, compressed)
+    max_content_bytes = MAX_XLSX_UNCOMPRESSED_BYTES if compressed else MAX_IMPORT_BYTES
     try:
         return preview_upload(
             file.filename or "upload.csv",
             raw_bytes,
             industry=workspace.industry,
+            max_bytes=max_content_bytes,
         )
     except ImportValidationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -188,6 +240,7 @@ async def commit_data_import(
     file: UploadFile = File(...),
     entity_type: str = Form(default="orders"),
     column_mapping_json: str | None = Form(default=None),
+    compressed: str | None = Form(default=None),
     account: PlatformAccount = Depends(get_current_account),
     db: Session = Depends(get_db),
 ) -> ImportCommitResponse:
@@ -211,6 +264,8 @@ async def commit_data_import(
             ) from exc
 
     raw_bytes = await _read_bounded_upload(file)
+    raw_bytes = _decompress_if_needed(raw_bytes, compressed)
+    max_content_bytes = MAX_XLSX_UNCOMPRESSED_BYTES if compressed else MAX_IMPORT_BYTES
     try:
         job, rejected = commit_tabular_import(
             db,
@@ -220,6 +275,7 @@ async def commit_data_import(
             raw_bytes=raw_bytes,
             entity_type=entity_type,
             column_mapping=mapping,
+            max_bytes=max_content_bytes,
         )
     except ImportValidationError as exc:
         db.rollback()
@@ -495,6 +551,154 @@ def list_webhook_deliveries_route(
         ).all()
     )
     return [WebhookDeliveryOut.model_validate(r) for r in rows]
+
+
+# --- WhatsApp Outbound Alerts ---
+def _to_whatsapp_integration_out(conn: IntegrationConnection) -> WhatsAppIntegrationOut:
+    cfg = conn.config or {}
+    return WhatsAppIntegrationOut(
+        id=conn.id,
+        workspace_id=conn.workspace_id,
+        provider_key=conn.provider_key,
+        display_name=conn.display_name,
+        status=conn.status,
+        consent_granted=conn.consent_granted,
+        phone_number_id=str(cfg.get("phone_number_id") or ""),
+        recipient_phone=str(cfg.get("recipient_phone") or ""),
+        template_name=str(cfg.get("template_name") or ""),
+        template_language=str(cfg.get("template_language") or "en_US"),
+        has_credentials=bool(conn.encrypted_credentials),
+        credential_key_version=conn.credential_key_version,
+        credentials_updated_at=conn.credentials_updated_at,
+        created_at=conn.created_at,
+    )
+
+
+@router.get(
+    "/api/integrations/{workspace_id}/whatsapp",
+    response_model=WhatsAppIntegrationOut,
+    tags=["integrations"],
+)
+def get_whatsapp_integration(
+    workspace_id: UUID,
+    account: PlatformAccount = Depends(get_current_account),
+    db: Session = Depends(get_db),
+) -> WhatsAppIntegrationOut:
+    """Retrieve workspace WhatsApp alert configuration without exposing the access token."""
+    require_workspace_access(
+        db, workspace_id=workspace_id, account=account, min_role="member"
+    )
+    conn = db.scalar(
+        select(IntegrationConnection).where(
+            IntegrationConnection.workspace_id == workspace_id,
+            IntegrationConnection.provider_key == WHATSAPP_PROVIDER_KEY,
+        )
+    )
+    if conn is None:
+        raise HTTPException(status_code=404, detail="WhatsApp integration not configured")
+    return _to_whatsapp_integration_out(conn)
+
+
+@router.put(
+    "/api/integrations/{workspace_id}/whatsapp",
+    response_model=WhatsAppIntegrationOut,
+    tags=["integrations"],
+)
+def upsert_whatsapp_integration_route(
+    workspace_id: UUID,
+    payload: WhatsAppIntegrationUpsertRequest,
+    account: PlatformAccount = Depends(get_current_account),
+    db: Session = Depends(get_db),
+) -> WhatsAppIntegrationOut:
+    """Create or update WhatsApp alert configuration (admin/owner only)."""
+    require_workspace_access(
+        db, workspace_id=workspace_id, account=account, min_role="admin"
+    )
+    _get_workspace_or_404(db, workspace_id)
+    try:
+        conn = upsert_whatsapp_integration(
+            db,
+            workspace_id=workspace_id,
+            actor=account,
+            phone_number_id=payload.phone_number_id,
+            recipient_phone=payload.recipient_phone,
+            template_name=payload.template_name,
+            template_language=payload.template_language,
+            consent_granted=payload.consent_granted,
+            access_token=payload.access_token,
+            display_name=payload.display_name,
+        )
+    except WhatsAppValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except CredentialEncryptionError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    db.commit()
+    db.refresh(conn)
+    return _to_whatsapp_integration_out(conn)
+
+
+@router.delete(
+    "/api/integrations/{workspace_id}/whatsapp",
+    status_code=status.HTTP_204_NO_CONTENT,
+    tags=["integrations"],
+)
+def delete_whatsapp_integration_route(
+    workspace_id: UUID,
+    account: PlatformAccount = Depends(get_current_account),
+    db: Session = Depends(get_db),
+) -> Response:
+    """Delete WhatsApp alert integration and its encrypted access token (admin/owner only)."""
+    require_workspace_access(
+        db, workspace_id=workspace_id, account=account, min_role="admin"
+    )
+    _get_workspace_or_404(db, workspace_id)
+    conn = db.scalar(
+        select(IntegrationConnection).where(
+            IntegrationConnection.workspace_id == workspace_id,
+            IntegrationConnection.provider_key == WHATSAPP_PROVIDER_KEY,
+        )
+    )
+    if conn is None:
+        raise HTTPException(status_code=404, detail="WhatsApp integration not configured")
+
+    db.delete(conn)
+    record_audit_event(
+        db,
+        workspace_id=workspace_id,
+        actor=account,
+        action="integration.whatsapp_deleted",
+        resource_type="integration",
+        resource_id=WHATSAPP_PROVIDER_KEY,
+        details={},
+    )
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get(
+    "/api/integrations/{workspace_id}/whatsapp/messages",
+    response_model=list[WhatsAppMessageLogOut],
+    tags=["integrations"],
+)
+def list_whatsapp_messages_route(
+    workspace_id: UUID,
+    account: PlatformAccount = Depends(get_current_account),
+    db: Session = Depends(get_db),
+) -> list[WhatsAppMessageLogOut]:
+    """List recent outbound WhatsApp message outcomes for this workspace."""
+    require_workspace_access(
+        db, workspace_id=workspace_id, account=account, min_role="member"
+    )
+    rows = list(
+        db.scalars(
+            select(WhatsAppMessageLog)
+            .where(WhatsAppMessageLog.workspace_id == workspace_id)
+            .order_by(WhatsAppMessageLog.created_at.desc())
+            .limit(100)
+        ).all()
+    )
+    return [WhatsAppMessageLogOut.model_validate(r) for r in rows]
 
 
 # --- Inbound Webhooks (Phase 3.2) ---
@@ -1040,6 +1244,32 @@ def analytics_summary(
     )
 
 
+@router.get(
+    "/api/analytics/{workspace_id}/forecast",
+    response_model=ForecastSummaryOut,
+    tags=["analytics"],
+)
+def analytics_forecast(
+    workspace_id: UUID,
+    narrate: bool = Query(default=False),
+    language: str = Query(default="en"),
+    account: PlatformAccount = Depends(get_current_account),
+    db: Session = Depends(get_db),
+) -> ForecastSummaryOut:
+    """Deterministic sales forecast, anomaly detection, and stockout reorder suggestions."""
+    require_workspace_access(
+        db, workspace_id=workspace_id, account=account, min_role="member"
+    )
+    workspace = _get_workspace_or_404(db, workspace_id)
+    forecast = compute_forecast_and_anomalies(db, workspace)
+    if narrate:
+        narrative, model, provider = narrate_forecast(forecast, language=language)
+        forecast.narrative = narrative
+        forecast.model = model
+        forecast.provider = provider
+    return forecast
+
+
 # --- /api/ai/analysis ---
 @router.post(
     "/api/ai/analysis/{workspace_id}",
@@ -1063,6 +1293,7 @@ def create_ai_analysis(
         account=account,
         title=payload.title,
         use_llm=payload.use_llm,
+        language=payload.language,
     )
     record_audit_event(
         db,
@@ -1171,6 +1402,50 @@ def delete_report(
 
 
 # --- /api/documents (Tenant-scoped RAG) ---
+@router.post(
+    "/api/documents/{workspace_id}/extract",
+    response_model=DocumentExtractResponse,
+    tags=["documents"],
+)
+async def extract_document_content(
+    workspace_id: UUID,
+    file: UploadFile | None = File(default=None),
+    source_url: str | None = Form(default=None),
+    account: PlatformAccount = Depends(get_current_account),
+    db: Session = Depends(get_db),
+) -> DocumentExtractResponse:
+    """
+    Extract plain text from an uploaded PDF/TXT file or a safely-fetched URL, for the
+    user to review before saving — this never persists anything on its own.
+    """
+    require_workspace_access(
+        db, workspace_id=workspace_id, account=account, min_role="admin"
+    )
+    _get_workspace_or_404(db, workspace_id)
+
+    has_file = file is not None and bool(file.filename)
+    has_url = bool((source_url or "").strip())
+    if has_file == has_url:
+        raise HTTPException(
+            status_code=400,
+            detail="Provide exactly one of: a PDF/TXT file, or a link — not both or neither.",
+        )
+
+    try:
+        if has_file:
+            raw_bytes = await _read_bounded_upload(file, max_bytes=MAX_DOC_UPLOAD_BYTES)
+            content = extract_from_upload(file.filename or "document.txt", raw_bytes)
+            source_label = file.filename or "uploaded file"
+        else:
+            content, source_label = fetch_url_text(source_url or "")
+    except (DocumentExtractionError, DocumentFetchError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    return DocumentExtractResponse(
+        content=content, source=source_label, char_count=len(content)
+    )
+
+
 @router.post(
     "/api/documents/{workspace_id}/ingest",
     response_model=TenantDocOut,
@@ -1285,6 +1560,7 @@ def ask_documents(
         top_k=payload.top_k,
         min_similarity=payload.min_similarity,
         use_llm=payload.use_llm,
+        language=payload.language,
     )
 
 

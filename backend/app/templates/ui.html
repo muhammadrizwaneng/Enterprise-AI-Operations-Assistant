@@ -122,7 +122,13 @@
       <section class="module active" id="module-chat">
         <div class="card chat-layout">
           <header class="module-head"><div><h1>AI Operations Chat</h1><p>Persistent chat through <code>/api/v1/chat</code></p></div>
-            <div style="display:flex;gap:8px;align-items:center"><button class="newchat" id="new-chat">+ New Chat</button><span class="badge"><span class="dot"></span><span id="chat-model">llama3.2 · ollama</span></span></div>
+            <div style="display:flex;gap:8px;align-items:center">
+              <select id="chat-language" class="newchat" style="cursor:pointer">
+                <option value="en">English</option>
+                <option value="ur">اردو</option>
+                <option value="roman_ur">Roman Urdu</option>
+              </select>
+              <button class="newchat" id="new-chat">+ New Chat</button><span class="badge"><span class="dot"></span><span id="chat-model">llama3.2 · ollama</span></span></div>
           </header>
           <div class="chat-body" id="chat-body">
             <div class="welcome" id="chat-welcome"><div class="welcome-icon">AI</div><h2>Operations Assistant</h2><p>Start a conversation or choose a practical prompt.</p>
@@ -283,7 +289,7 @@
     let conversationId=null,sending=false;
     function addChat(role,text,error=false){if(chatWelcome&&chatWelcome.parentNode)chatWelcome.remove();const row=document.createElement("div");row.className="message "+(role==="user"?"user":"assistant");const avatar=document.createElement("div");avatar.className="avatar";avatar.textContent=role==="user"?"YOU":"AI";const bubble=document.createElement("div");bubble.className="bubble"+(error?" error":"");bubble.textContent=text;if(role==="user")row.append(bubble,avatar);else row.append(avatar,bubble);chatBody.append(row);chatBody.scrollTop=chatBody.scrollHeight;}
     async function loadHistory(){if(!conversationId)return;try{const r=await fetch("/api/v1/conversations/"+conversationId);if(!r.ok)return;const data=await r.json();chatBody.querySelectorAll(".message").forEach(n=>n.remove());if(chatWelcome)chatWelcome.remove();for(const m of data.messages||[])addChat(m.role,m.content,false);}catch(e){}}
-    async function sendChatMessage(text){text=String(text||"").trim();if(!text||sending)return;sending=true;sendChat.disabled=true;addChat("user",text);chatInput.value="";try{const payload={message:text};if(conversationId)payload.conversation_id=conversationId;const r=await fetch("/api/v1/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});const data=await r.json();if(!r.ok){addChat("assistant",data.detail||"Request failed",true);return}conversationId=data.conversation_id||conversationId;addChat("assistant",data.reply||"No reply returned.");chatModel.textContent=(data.model||"llama3.2")+" · "+(data.provider||"ollama");await loadHistory();}catch(e){addChat("assistant","Unable to reach /api/v1/chat.",true)}finally{sending=false;sendChat.disabled=false;chatInput.focus()}}
+    async function sendChatMessage(text){text=String(text||"").trim();if(!text||sending)return;sending=true;sendChat.disabled=true;addChat("user",text);chatInput.value="";try{const payload={message:text,language:document.getElementById("chat-language").value};if(conversationId)payload.conversation_id=conversationId;const r=await fetch("/api/v1/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});const data=await r.json();if(!r.ok){addChat("assistant",data.detail||"Request failed",true);return}conversationId=data.conversation_id||conversationId;addChat("assistant",data.reply||"No reply returned.");chatModel.textContent=(data.model||"llama3.2")+" · "+(data.provider||"ollama");await loadHistory();}catch(e){addChat("assistant","Unable to reach /api/v1/chat.",true)}finally{sending=false;sendChat.disabled=false;chatInput.focus()}}
     chatForm.addEventListener("submit",e=>{e.preventDefault();sendChatMessage(chatInput.value)});
     chatInput.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();sendChatMessage(chatInput.value)}});
     document.querySelectorAll(".prompt").forEach(b=>b.addEventListener("click",()=>sendChatMessage(b.dataset.prompt)));

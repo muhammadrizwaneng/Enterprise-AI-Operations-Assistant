@@ -11,6 +11,7 @@ from app.core.config import Settings, get_settings
 from app.core.logging import get_logger
 from app.models.conversation import Conversation, Message
 from app.schemas.chat import ChatRequest, ChatResponse, ChatMessageOut
+from app.services.language import apply_language_instruction
 from app.services.llm.base import ChatMessage, LLMError, LLMProvider
 from app.services.llm.factory import get_llm_provider
 
@@ -47,6 +48,7 @@ class ChatService:
         llm_messages = self._build_llm_messages(
             conversation.id,
             system_prompt=request.system_prompt,
+            language=request.language,
         )
 
         try:
@@ -115,8 +117,10 @@ class ChatService:
         conversation_id: UUID,
         *,
         system_prompt: str | None,
+        language: str = "en",
     ) -> list[ChatMessage]:
         system_content = (system_prompt or self.settings.llm_system_prompt).strip()
+        system_content = apply_language_instruction(system_content, language)
         messages: list[ChatMessage] = [
             ChatMessage(role="system", content=system_content)
         ]

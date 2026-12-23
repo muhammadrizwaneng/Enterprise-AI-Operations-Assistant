@@ -581,6 +581,42 @@ class WebhookDelivery(Base):
     )
 
 
+class WhatsAppMessageLog(Base):
+    """Outbound WhatsApp (Meta Cloud API) alert delivery audit and status record."""
+
+    __tablename__ = "whatsapp_message_logs"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("workspaces.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    workflow_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("automation_workflows.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    execution_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("automation_executions.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    recipient_phone: Mapped[str] = mapped_column(String(32), nullable=False)
+    template_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    status: Mapped[str] = mapped_column(String(30), nullable=False)
+    external_message_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    error_message: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+
 class InboundWebhookEvent(Base):
     """Durable, idempotent record of verified inbound webhook events."""
 

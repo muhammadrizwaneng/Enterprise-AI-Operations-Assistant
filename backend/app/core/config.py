@@ -193,6 +193,14 @@ class Settings(BaseSettings):
     integration_encryption_key: str = Field(default="", repr=False)
     integration_encryption_key_version: str = "v1"
 
+    # WhatsApp outbound alerts (Meta WhatsApp Cloud API).
+    # Business-initiated messages outside a 24h customer-reply window require a
+    # pre-approved message template in Meta Business Manager; see
+    # whatsapp_connector_service.py docstring and .env.example.
+    whatsapp_api_base_url: str = "https://graph.facebook.com/v21.0"
+    whatsapp_connect_timeout_seconds: float = 5.0
+    whatsapp_read_timeout_seconds: float = 15.0
+
     @model_validator(mode="after")
     def validate_auth_secret(self) -> "Settings":
         """Fail fast on insecure secrets, debug=True, or placeholder DB URL outside local dev/test."""

@@ -1,0 +1,1832 @@
+{
+  "generated_at": "2026-12-21T09:31:57.616315+00:00",
+  "mode": "live",
+  "approved_indexed_documents": [
+    "customer_support_guidelines.md",
+    "delivery_policy.md",
+    "employee_handbook.md",
+    "privacy_policy.md",
+    "product_documentation.md",
+    "refund_policy.md"
+  ],
+  "rag_top_k": 5,
+  "rag_min_similarity": 0.5,
+  "search_api_default_min_similarity": 0.0,
+  "notes": [
+    "LLM answers are stored for inspection only.",
+    "No exact expected-answer string matching is performed.",
+    "Hit@k uses RAG retrieval thresholds (top_k / min_similarity)."
+  ],
+  "summary": {
+    "item_count": 12,
+    "answerable_count": 8,
+    "unanswerable_count": 4,
+    "error_count": 0,
+    "error_ids": [],
+    "retrieval_document_hit_at_k": {
+      "@1": 1.0,
+      "@3": 1.0,
+      "@5": 1.0
+    },
+    "retrieval_chunk_hit_at_k": {
+      "@1": 0.875,
+      "@3": 0.875,
+      "@5": 0.875
+    },
+    "retrieval_evidence_hit_at_k": {
+      "@1": 0.875,
+      "@3": 0.875,
+      "@5": 0.875
+    },
+    "rag_source_document_match_rate": 1.0,
+    "rag_source_chunk_match_rate": 0.875,
+    "rag_source_evidence_match_rate": 0.875,
+    "answerable_abstention_rate": 0.125,
+    "unanswerable_abstention_rate": 1.0,
+    "unanswerable_retrieval_nonempty_rate": 1.0,
+    "unanswerable_hard_gate_count": 0,
+    "unanswerable_heuristic_refusal_count": 4,
+    "search_latency": {
+      "count": 12,
+      "mean_ms": 2066.8,
+      "p50_ms": 166.11,
+      "p95_ms": 10373.33,
+      "max_ms": 20652.24
+    },
+    "search_api_default_latency": {
+      "count": 12,
+      "mean_ms": 24.12,
+      "p50_ms": 22.99,
+      "p95_ms": 33.31,
+      "max_ms": 35.49
+    },
+    "rag_latency": {
+      "count": 12,
+      "mean_ms": 9567.37,
+      "p50_ms": 8206.81,
+      "p95_ms": 17445.69,
+      "max_ms": 17556.49
+    },
+    "scored_item_ids": [
+      "A1",
+      "A2",
+      "A3",
+      "A4",
+      "A5",
+      "A6",
+      "A7",
+      "A8",
+      "U1",
+      "U2",
+      "U3",
+      "U4"
+    ]
+  },
+  "items": [
+    {
+      "item_id": "A1",
+      "question": "How many calendar days after delivery may a customer request a refund for a standard physical product?",
+      "answerable": true,
+      "search_hits": [
+        {
+          "document_name": "refund_policy.md",
+          "chunk_index": 1,
+          "similarity": 0.8318521236495902,
+          "distance": 0.16814787635040984,
+          "label": "refund_policy.md#1"
+        },
+        {
+          "document_name": "refund_policy.md",
+          "chunk_index": 0,
+          "similarity": 0.7591156670784535,
+          "distance": 0.24088433292154654,
+          "label": "refund_policy.md#0"
+        },
+        {
+          "document_name": "refund_policy.md",
+          "chunk_index": 3,
+          "similarity": 0.7263877427889059,
+          "distance": 0.27361225721109406,
+          "label": "refund_policy.md#3"
+        },
+        {
+          "document_name": "refund_policy.md",
+          "chunk_index": 6,
+          "similarity": 0.7160870914447577,
+          "distance": 0.2839129085552423,
+          "label": "refund_policy.md#6"
+        },
+        {
+          "document_name": "customer_support_guidelines.md",
+          "chunk_index": 5,
+          "similarity": 0.6989663984177548,
+          "distance": 0.30103360158224524,
+          "label": "customer_support_guidelines.md#5"
+        }
+      ],
+      "search_api_default_hits": [
+        {
+          "document_name": "refund_policy.md",
+          "chunk_index": 1,
+          "similarity": 0.8318521236495902,
+          "distance": 0.16814787635040984,
+          "label": "refund_policy.md#1"
+        },
+        {
+          "document_name": "refund_policy.md",
+          "chunk_index": 0,
+          "similarity": 0.7591156670784535,
+          "distance": 0.24088433292154654,
+          "label": "refund_policy.md#0"
+        },
+        {
+          "document_name": "refund_policy.md",
+          "chunk_index": 3,
+          "similarity": 0.7263877427889059,
+          "distance": 0.27361225721109406,
+          "label": "refund_policy.md#3"
+        },
+        {
+          "document_name": "refund_policy.md",
+          "chunk_index": 6,
+          "similarity": 0.7160870914447577,
+          "distance": 0.2839129085552423,
+          "label": "refund_policy.md#6"
+        },
+        {
+          "document_name": "customer_support_guidelines.md",
+          "chunk_index": 5,
+          "similarity": 0.6989663984177548,
+          "distance": 0.30103360158224524,
+          "label": "customer_support_guidelines.md#5"
+        }
+      ],
+      "rag_sources": [
+        {
+          "document_name": "refund_policy.md",
+          "chunk_index": 1,
+          "similarity": 0.8318521236495902,
+          "distance": 0.16814787635040984,
+          "label": "refund_policy.md#1"
+        },
+        {
+          "document_name": "refund_policy.md",
+          "chunk_index": 0,
+          "similarity": 0.7591156670784535,
+          "distance": 0.24088433292154654,
+          "label": "refund_policy.md#0"
+        },
+        {
+          "document_name": "refund_policy.md",
+          "chunk_index": 3,
+          "similarity": 0.7263877427889059,
+          "distance": 0.27361225721109406,
+          "label": "refund_policy.md#3"
+        },
+        {
+          "document_name": "refund_policy.md",
+          "chunk_index": 6,
+          "similarity": 0.7160870914447577,
+          "distance": 0.2839129085552423,
+          "label": "refund_policy.md#6"
+        },
+        {
+          "document_name": "customer_support_guidelines.md",
+          "chunk_index": 5,
+          "similarity": 0.6989663984177548,
+          "distance": 0.30103360158224524,
+          "label": "customer_support_guidelines.md#5"
+        }
+      ],
+      "rag_answer": "According to the provided CONTEXT, a customer may request a refund for a standard physical product within **30 calendar days** after delivery.",
+      "rag_model": "llama3.2",
+      "rag_provider": "ollama",
+      "retrieval_document_hit_at_k": {
+        "@1": true,
+        "@3": true,
+        "@5": true
+      },
+      "retrieval_chunk_hit_at_k": {
+        "@1": true,
+        "@3": true,
+        "@5": true
+      },
+      "retrieval_evidence_hit_at_k": {
+        "@1": true,
+        "@3": true,
+        "@5": true
+      },
+      "rag_source_document_match": true,
+      "rag_source_chunk_match": true,
+      "rag_source_evidence_match": true,
+      "unanswerable_retrieval_nonempty": null,
+      "abstained": false,
+      "abstention_kind": null,
+      "search_latency_ms": 1963.32,
+      "search_api_default_latency_ms": 24.76,
+      "rag_latency_ms": 17355.04,
+      "error": null
+    },
+    {
+      "item_id": "A2",
+      "question": "What merchandise subtotal qualifies an order for free standard ground shipping?",
+      "answerable": true,
+      "search_hits": [
+        {
+          "document_name": "delivery_policy.md",
+          "chunk_index": 2,
+          "similarity": 0.7835436721017738,
+          "distance": 0.21645632789822622,
+          "label": "delivery_policy.md#2"
+        },
+        {
+          "document_name": "delivery_policy.md",
+          "chunk_index": 3,
+          "similarity": 0.686554635804349,
+          "distance": 0.31344536419565106,
+          "label": "delivery_policy.md#3"
+        },
+        {
+          "document_name": "delivery_policy.md",
+          "chunk_index": 1,
+          "similarity": 0.6284075743275788,
+          "distance": 0.37159242567242123,
+          "label": "delivery_policy.md#1"
+        },
+        {
+          "document_name": "delivery_policy.md",
+          "chunk_index": 0,
+          "similarity": 0.6194799220510605,
+          "distance": 0.3805200779489395,
+          "label": "delivery_policy.md#0"
+        },
+        {
+          "document_name": "refund_policy.md",
+          "chunk_index": 2,
+          "similarity": 0.6132774920468095,
+          "distance": 0.3867225079531905,
+          "label": "refund_policy.md#2"
+        }
+      ],
+      "search_api_default_hits": [
+        {
+          "document_name": "delivery_policy.md",
+          "chunk_index": 2,
+          "similarity": 0.7835436721017738,
+          "distance": 0.21645632789822622,
+          "label": "delivery_policy.md#2"
+        },
+        {
+          "document_name": "delivery_policy.md",
+          "chunk_index": 3,
+          "similarity": 0.686554635804349,
+          "distance": 0.31344536419565106,
+          "label": "delivery_policy.md#3"
+        },
+        {
+          "document_name": "delivery_policy.md",
+          "chunk_index": 1,
+          "similarity": 0.6284075743275788,
+          "distance": 0.37159242567242123,
+          "label": "delivery_policy.md#1"
+        },
+        {
+          "document_name": "delivery_policy.md",
+          "chunk_index": 0,
+          "similarity": 0.6194799220510605,
+          "distance": 0.3805200779489395,
+          "label": "delivery_policy.md#0"
+        },
+        {
+          "document_name": "refund_policy.md",
+          "chunk_index": 2,
+          "similarity": 0.6132774920468095,
+          "distance": 0.3867225079531905,
+          "label": "refund_policy.md#2"
+        }
+      ],
+      "rag_sources": [
+        {
+          "document_name": "delivery_policy.md",
+          "chunk_index": 2,
+          "similarity": 0.7835436721017738,
+          "distance": 0.21645632789822622,
+          "label": "delivery_policy.md#2"
+        },
+        {
+          "document_name": "delivery_policy.md",
+          "chunk_index": 3,
+          "similarity": 0.686554635804349,
+          "distance": 0.31344536419565106,
+          "label": "delivery_policy.md#3"
+        },
+        {
+          "document_name": "delivery_policy.md",
+          "chunk_index": 1,
+          "similarity": 0.6284075743275788,
+          "distance": 0.37159242567242123,
+          "label": "delivery_policy.md#1"
+        },
+        {
+          "document_name": "delivery_policy.md",
+          "chunk_index": 0,
+          "similarity": 0.6194799220510605,
+          "distance": 0.3805200779489395,
+          "label": "delivery_policy.md#0"
+        },
+        {
+          "document_name": "refund_policy.md",
+          "chunk_index": 2,
+          "similarity": 0.6132774920468095,
+          "distance": 0.3867225079531905,
+          "label": "refund_policy.md#2"
+        }
+      ],
+      "rag_answer": "An order with a merchandise subtotal of **$150.00 or more** qualifies for free standard ground shipping within the contiguous service area.",
+      "rag_model": "llama3.2",
+      "rag_provider": "ollama",
+      "retrieval_document_hit_at_k": {
+        "@1": true,
+        "@3": true,
+        "@5": true
+      },
+      "retrieval_chunk_hit_at_k": {
+        "@1": true,
+        "@3": true,
+        "@5": true
+      },
+      "retrieval_evidence_hit_at_k": {
+        "@1": true,
+        "@3": true,
+        "@5": true
+      },
+      "rag_source_document_match": true,
+      "rag_source_chunk_match": true,
+      "rag_source_evidence_match": true,
+      "unanswerable_retrieval_nonempty": null,
+      "abstained": false,
+      "abstention_kind": null,
+      "search_latency_ms": 20652.24,
+      "search_api_default_latency_ms": 19.97,
+      "rag_latency_ms": 7820.93,
+      "error": null
+    },
+    {
+      "item_id": "A3",
+      "question": "How far in advance should employees submit PTO requests when possible?",
+      "answerable": true,
+      "search_hits": [
+        {
+          "document_name": "employee_handbook.md",
+          "chunk_index": 5,
+          "similarity": 0.6973376668046425,
+          "distance": 0.3026623331953575,
+          "label": "employee_handbook.md#5"
+        },
+        {
+          "document_name": "employee_handbook.md",
+          "chunk_index": 4,
+          "similarity": 0.6719171754804192,
+          "distance": 0.3280828245195808,
+          "label": "employee_handbook.md#4"
+        },
+        {
+          "document_name": "employee_handbook.md",
+          "chunk_index": 6,
+          "similarity": 0.601825722461914,
+          "distance": 0.398174277538086,
+          "label": "employee_handbook.md#6"
+        },
+        {
+          "document_name": "customer_support_guidelines.md",
+          "chunk_index": 2,
+          "similarity": 0.6011133516805828,
+          "distance": 0.3988866483194172,
+          "label": "customer_support_guidelines.md#2"
+        },
+        {
+          "document_name": "employee_handbook.md",
+          "chunk_index": 2,
+          "similarity": 0.6007765760364229,
+          "distance": 0.39922342396357713,
+          "label": "employee_handbook.md#2"
+        }
+      ],
+      "search_api_default_hits": [
+        {
+          "document_name": "employee_handbook.md",
+          "chunk_index": 5,
+          "similarity": 0.6973376668046425,
+          "distance": 0.3026623331953575,
+          "label": "employee_handbook.md#5"
+        },
+        {
+          "document_name": "employee_handbook.md",
+          "chunk_index": 4,
+          "similarity": 0.6719171754804192,
+          "distance": 0.3280828245195808,
+          "label": "employee_handbook.md#4"
+        },
+        {
+          "document_name": "employee_handbook.md",
+          "chunk_index": 6,
+          "similarity": 0.601825722461914,
+          "distance": 0.398174277538086,
+          "label": "employee_handbook.md#6"
+        },
+        {
+          "document_name": "customer_support_guidelines.md",
+          "chunk_index": 2,
+          "similarity": 0.6011133516805828,
+          "distance": 0.3988866483194172,
+          "label": "customer_support_guidelines.md#2"
+        },
+        {
+          "document_name": "employee_handbook.md",
+          "chunk_index": 2,
+          "similarity": 0.6007765760364229,
+          "distance": 0.39922342396357713,
+          "label": "employee_handbook.md#2"
+        }
+      ],
+      "rag_sources": [
+        {
+          "document_name": "employee_handbook.md",
+          "chunk_index": 5,
+          "similarity": 0.6973376668046425,
+          "distance": 0.3026623331953575,
+          "label": "employee_handbook.md#5"
+        },
+        {
+          "document_name": "employee_handbook.md",
+          "chunk_index": 4,
+          "similarity": 0.6719171754804192,
+          "distance": 0.3280828245195808,
+          "label": "employee_handbook.md#4"
+        },
+        {
+          "document_name": "employee_handbook.md",
+          "chunk_index": 6,
+          "similarity": 0.601825722461914,
+          "distance": 0.398174277538086,
+          "label": "employee_handbook.md#6"
+        },
+        {
+          "document_name": "customer_support_guidelines.md",
+          "chunk_index": 2,
+          "similarity": 0.6011133516805828,
+          "distance": 0.3988866483194172,
+          "label": "customer_support_guidelines.md#2"
+        },
+        {
+          "document_name": "employee_handbook.md",
+          "chunk_index": 2,
+          "similarity": 0.6007765760364229,
+          "distance": 0.39922342396357713,
+          "label": "employee_handbook.md#2"
+        }
+      ],
+      "rag_answer": "According to the provided CONTEXT, employees should submit PTO requests at least **7 days** in advance when possible.",
+      "rag_model": "llama3.2",
+      "rag_provider": "ollama",
+      "retrieval_document_hit_at_k": {
+        "@1": true,
+        "@3": true,
+        "@5": true
+      },
+      "retrieval_chunk_hit_at_k": {
+        "@1": true,
+        "@3": true,
+        "@5": true
+      },
+      "retrieval_evidence_hit_at_k": {
+        "@1": true,
+        "@3": true,
+        "@5": true
+      },
+      "rag_source_document_match": true,
+      "rag_source_chunk_match": true,
+      "rag_source_evidence_match": true,
+      "unanswerable_retrieval_nonempty": null,
+      "abstained": false,
+      "abstention_kind": null,
+      "search_latency_ms": 528.21,
+      "search_api_default_latency_ms": 17.15,
+      "rag_latency_ms": 7253.8,
+      "error": null
+    },
+    {
+      "item_id": "A4",
+      "question": "Which email address should customers use for privacy questions?",
+      "answerable": true,
+      "search_hits": [
+        {
+          "document_name": "privacy_policy.md",
+          "chunk_index": 7,
+          "similarity": 0.7177600635697059,
+          "distance": 0.2822399364302941,
+          "label": "privacy_policy.md#7"
+        },
+        {
+          "document_name": "privacy_policy.md",
+          "chunk_index": 0,
+          "similarity": 0.6958748349779009,
+          "distance": 0.3041251650220991,
+          "label": "privacy_policy.md#0"
+        },
+        {
+          "document_name": "privacy_policy.md",
+          "chunk_index": 6,
+          "similarity": 0.6464796421521752,
+          "distance": 0.35352035784782476,
+          "label": "privacy_policy.md#6"
+        },
+        {
+          "document_name": "privacy_policy.md",
+          "chunk_index": 5,
+          "similarity": 0.6259807655566438,
+          "distance": 0.37401923444335616,
+          "label": "privacy_policy.md#5"
+        },
+        {
+          "document_name": "privacy_policy.md",
+          "chunk_index": 4,
+          "similarity": 0.6053344350810989,
+          "distance": 0.39466556491890115,
+          "label": "privacy_policy.md#4"
+        }
+      ],
+      "search_api_default_hits": [
+        {
+          "document_name": "privacy_policy.md",
+          "chunk_index": 7,
+          "similarity": 0.7177600635697059,
+          "distance": 0.2822399364302941,
+          "label": "privacy_policy.md#7"
+        },
+        {
+          "document_name": "privacy_policy.md",
+          "chunk_index": 0,
+          "similarity": 0.6958748349779009,
+          "distance": 0.3041251650220991,
+          "label": "privacy_policy.md#0"
+        },
+        {
+          "document_name": "privacy_policy.md",
+          "chunk_index": 6,
+          "similarity": 0.6464796421521752,
+          "distance": 0.35352035784782476,
+          "label": "privacy_policy.md#6"
+        },
+        {
+          "document_name": "privacy_policy.md",
+          "chunk_index": 5,
+          "similarity": 0.6259807655566438,
+          "distance": 0.37401923444335616,
+          "label": "privacy_policy.md#5"
+        },
+        {
+          "document_name": "privacy_policy.md",
+          "chunk_index": 4,
+          "similarity": 0.6053344350810989,
+          "distance": 0.39466556491890115,
+          "label": "privacy_policy.md#4"
+        }
+      ],
+      "rag_sources": [
+        {
+          "document_name": "privacy_policy.md",
+          "chunk_index": 7,
+          "similarity": 0.7177600635697059,
+          "distance": 0.2822399364302941,
+          "label": "privacy_policy.md#7"
+        },
+        {
+          "document_name": "privacy_policy.md",
+          "chunk_index": 0,
+          "similarity": 0.6958748349779009,
+          "distance": 0.3041251650220991,
+          "label": "privacy_policy.md#0"
+        },
+        {
+          "document_name": "privacy_policy.md",
+          "chunk_index": 6,
+          "similarity": 0.6464796421521752,
+          "distance": 0.35352035784782476,
+          "label": "privacy_policy.md#6"
+        },
+        {
+          "document_name": "privacy_policy.md",
+          "chunk_index": 5,
+          "similarity": 0.6259807655566438,
+          "distance": 0.37401923444335616,
+          "label": "privacy_policy.md#5"
+        },
+        {
+          "document_name": "privacy_policy.md",
+          "chunk_index": 4,
+          "similarity": 0.6053344350810989,
+          "distance": 0.39466556491890115,
+          "label": "privacy_policy.md#4"
+        }
+      ],
+      "rag_answer": "According to the provided CONTEXT, customers should use the email address \"privacy@novaforge.example\" to submit privacy questions.",
+      "rag_model": "llama3.2",
+      "rag_provider": "ollama",
+      "retrieval_document_hit_at_k": {
+        "@1": true,
+        "@3": true,
+        "@5": true
+      },
+      "retrieval_chunk_hit_at_k": {
+        "@1": true,
+        "@3": true,
+        "@5": true
+      },
+      "retrieval_evidence_hit_at_k": {
+        "@1": true,
+        "@3": true,
+        "@5": true
+      },
+      "rag_source_document_match": true,
+      "rag_source_chunk_match": true,
+      "rag_source_evidence_match": true,
+      "unanswerable_retrieval_nonempty": null,
+      "abstained": false,
+      "abstention_kind": null,
+      "search_latency_ms": 109.4,
+      "search_api_default_latency_ms": 25.43,
+      "rag_latency_ms": 5979.92,
+      "error": null
+    },
+    {
+      "item_id": "A5",
+      "question": "What is the standard warranty period for laptops?",
+      "answerable": true,
+      "search_hits": [
+        {
+          "document_name": "product_documentation.md",
+          "chunk_index": 5,
+          "similarity": 0.7125028831840771,
+          "distance": 0.28749711681592294,
+          "label": "product_documentation.md#5"
+        },
+        {
+          "document_name": "product_documentation.md",
+          "chunk_index": 3,
+          "similarity": 0.6776250796683214,
+          "distance": 0.3223749203316786,
+          "label": "product_documentation.md#3"
+        },
+        {
+          "document_name": "refund_policy.md",
+          "chunk_index": 1,
+          "similarity": 0.6009205510720496,
+          "distance": 0.39907944892795044,
+          "label": "refund_policy.md#1"
+        },
+        {
+          "document_name": "product_documentation.md",
+          "chunk_index": 4,
+          "similarity": 0.5957931518015329,
+          "distance": 0.4042068481984671,
+          "label": "product_documentation.md#4"
+        },
+        {
+          "document_name": "product_documentation.md",
+          "chunk_index": 6,
+          "similarity": 0.5904422694463325,
+          "distance": 0.4095577305536675,
+          "label": "product_documentation.md#6"
+        }
+      ],
+      "search_api_default_hits": [
+        {
+          "document_name": "product_documentation.md",
+          "chunk_index": 5,
+          "similarity": 0.7125028831840771,
+          "distance": 0.28749711681592294,
+          "label": "product_documentation.md#5"
+        },
+        {
+          "document_name": "product_documentation.md",
+          "chunk_index": 3,
+          "similarity": 0.6776250796683214,
+          "distance": 0.3223749203316786,
+          "label": "product_documentation.md#3"
+        },
+        {
+          "document_name": "refund_policy.md",
+          "chunk_index": 1,
+          "similarity": 0.6009205510720496,
+          "distance": 0.39907944892795044,
+          "label": "refund_policy.md#1"
+        },
+        {
+          "document_name": "product_documentation.md",
+          "chunk_index": 4,
+          "similarity": 0.5957931518015329,
+          "distance": 0.4042068481984671,
+          "label": "product_documentation.md#4"
+        },
+        {
+          "document_name": "product_documentation.md",
+          "chunk_index": 6,
+          "similarity": 0.5904422694463325,
+          "distance": 0.4095577305536675,
+          "label": "product_documentation.md#6"
+        }
+      ],
+      "rag_sources": [
+        {
+          "document_name": "product_documentation.md",
+          "chunk_index": 5,
+          "similarity": 0.7125028831840771,
+          "distance": 0.28749711681592294,
+          "label": "product_documentation.md#5"
+        },
+        {
+          "document_name": "product_documentation.md",
+          "chunk_index": 3,
+          "similarity": 0.6776250796683214,
+          "distance": 0.3223749203316786,
+          "label": "product_documentation.md#3"
+        },
+        {
+          "document_name": "refund_policy.md",
+          "chunk_index": 1,
+          "similarity": 0.6009205510720496,
+          "distance": 0.39907944892795044,
+          "label": "refund_policy.md#1"
+        },
+        {
+          "document_name": "product_documentation.md",
+          "chunk_index": 4,
+          "similarity": 0.5957931518015329,
+          "distance": 0.4042068481984671,
+          "label": "product_documentation.md#4"
+        },
+        {
+          "document_name": "product_documentation.md",
+          "chunk_index": 6,
+          "similarity": 0.5904422694463325,
+          "distance": 0.4095577305536675,
+          "label": "product_documentation.md#6"
+        }
+      ],
+      "rag_answer": "The standard warranty period for laptops is 12 months.",
+      "rag_model": "llama3.2",
+      "rag_provider": "ollama",
+      "retrieval_document_hit_at_k": {
+        "@1": true,
+        "@3": true,
+        "@5": true
+      },
+      "retrieval_chunk_hit_at_k": {
+        "@1": true,
+        "@3": true,
+        "@5": true
+      },
+      "retrieval_evidence_hit_at_k": {
+        "@1": true,
+        "@3": true,
+        "@5": true
+      },
+      "rag_source_document_match": true,
+      "rag_source_chunk_match": true,
+      "rag_source_evidence_match": true,
+      "unanswerable_retrieval_nonempty": null,
+      "abstained": false,
+      "abstention_kind": null,
+      "search_latency_ms": 147.35,
+      "search_api_default_latency_ms": 21.22,
+      "rag_latency_ms": 5793.47,
+      "error": null
+    },
+    {
+      "item_id": "A6",
+      "question": "Which required fields must every customer support ticket include?",
+      "answerable": true,
+      "search_hits": [
+        {
+          "document_name": "customer_support_guidelines.md",
+          "chunk_index": 3,
+          "similarity": 0.7559717440353572,
+          "distance": 0.24402825596464284,
+          "label": "customer_support_guidelines.md#3"
+        },
+        {
+          "document_name": "customer_support_guidelines.md",
+          "chunk_index": 0,
+          "similarity": 0.6781650378861862,
+          "distance": 0.3218349621138138,
+          "label": "customer_support_guidelines.md#0"
+        },
+        {
+          "document_name": "customer_support_guidelines.md",
+          "chunk_index": 2,
+          "similarity": 0.6730205339249122,
+          "distance": 0.32697946607508777,
+          "label": "customer_support_guidelines.md#2"
+        },
+        {
+          "document_name": "customer_support_guidelines.md",
+          "chunk_index": 1,
+          "similarity": 0.6599298889947743,
+          "distance": 0.34007011100522566,
+          "label": "customer_support_guidelines.md#1"
+        },
+        {
+          "document_name": "employee_handbook.md",
+          "chunk_index": 3,
+          "similarity": 0.6543815182956131,
+          "distance": 0.3456184817043869,
+          "label": "employee_handbook.md#3"
+        }
+      ],
+      "search_api_default_hits": [
+        {
+          "document_name": "customer_support_guidelines.md",
+          "chunk_index": 3,
+          "similarity": 0.7559717440353572,
+          "distance": 0.24402825596464284,
+          "label": "customer_support_guidelines.md#3"
+        },
+        {
+          "document_name": "customer_support_guidelines.md",
+          "chunk_index": 0,
+          "similarity": 0.6781650378861862,
+          "distance": 0.3218349621138138,
+          "label": "customer_support_guidelines.md#0"
+        },
+        {
+          "document_name": "customer_support_guidelines.md",
+          "chunk_index": 2,
+          "similarity": 0.6730205339249122,
+          "distance": 0.32697946607508777,
+          "label": "customer_support_guidelines.md#2"
+        },
+        {
+          "document_name": "customer_support_guidelines.md",
+          "chunk_index": 1,
+          "similarity": 0.6599298889947743,
+          "distance": 0.34007011100522566,
+          "label": "customer_support_guidelines.md#1"
+        },
+        {
+          "document_name": "employee_handbook.md",
+          "chunk_index": 3,
+          "similarity": 0.6543815182956131,
+          "distance": 0.3456184817043869,
+          "label": "employee_handbook.md#3"
+        }
+      ],
+      "rag_sources": [
+        {
+          "document_name": "customer_support_guidelines.md",
+          "chunk_index": 3,
+          "similarity": 0.7559717440353572,
+          "distance": 0.24402825596464284,
+          "label": "customer_support_guidelines.md#3"
+        },
+        {
+          "document_name": "customer_support_guidelines.md",
+          "chunk_index": 0,
+          "similarity": 0.6781650378861862,
+          "distance": 0.3218349621138138,
+          "label": "customer_support_guidelines.md#0"
+        },
+        {
+          "document_name": "customer_support_guidelines.md",
+          "chunk_index": 2,
+          "similarity": 0.6730205339249122,
+          "distance": 0.32697946607508777,
+          "label": "customer_support_guidelines.md#2"
+        },
+        {
+          "document_name": "customer_support_guidelines.md",
+          "chunk_index": 1,
+          "similarity": 0.6599298889947743,
+          "distance": 0.34007011100522566,
+          "label": "customer_support_guidelines.md#1"
+        },
+        {
+          "document_name": "employee_handbook.md",
+          "chunk_index": 3,
+          "similarity": 0.6543815182956131,
+          "distance": 0.3456184817043869,
+          "label": "employee_handbook.md#3"
+        }
+      ],
+      "rag_answer": "According to CONTEXT [1], every ticket must include the following required fields:\n\n- Valid customer reference\n- Clear subject line\n- Detailed description\n- Status and priority\n- Category\n- Optional linked order number when the issue is order-related\n- Assigned support agent (except during intake queue)",
+      "rag_model": "llama3.2",
+      "rag_provider": "ollama",
+      "retrieval_document_hit_at_k": {
+        "@1": true,
+        "@3": true,
+        "@5": true
+      },
+      "retrieval_chunk_hit_at_k": {
+        "@1": true,
+        "@3": true,
+        "@5": true
+      },
+      "retrieval_evidence_hit_at_k": {
+        "@1": true,
+        "@3": true,
+        "@5": true
+      },
+      "rag_source_document_match": true,
+      "rag_source_chunk_match": true,
+      "rag_source_evidence_match": true,
+      "unanswerable_retrieval_nonempty": null,
+      "abstained": false,
+      "abstention_kind": null,
+      "search_latency_ms": 203.97,
+      "search_api_default_latency_ms": 35.49,
+      "rag_latency_ms": 9216.61,
+      "error": null
+    },
+    {
+      "item_id": "A7",
+      "question": "What is the standard flat shipping charge for orders below the free-shipping threshold?",
+      "answerable": true,
+      "search_hits": [
+        {
+          "document_name": "delivery_policy.md",
+          "chunk_index": 3,
+          "similarity": 0.7617885324657275,
+          "distance": 0.23821146753427247,
+          "label": "delivery_policy.md#3"
+        },
+        {
+          "document_name": "delivery_policy.md",
+          "chunk_index": 2,
+          "similarity": 0.7474046860124465,
+          "distance": 0.2525953139875535,
+          "label": "delivery_policy.md#2"
+        },
+        {
+          "document_name": "delivery_policy.md",
+          "chunk_index": 6,
+          "similarity": 0.6229529491405776,
+          "distance": 0.37704705085942236,
+          "label": "delivery_policy.md#6"
+        },
+        {
+          "document_name": "refund_policy.md",
+          "chunk_index": 5,
+          "similarity": 0.6179029830569438,
+          "distance": 0.3820970169430562,
+          "label": "refund_policy.md#5"
+        },
+        {
+          "document_name": "delivery_policy.md",
+          "chunk_index": 1,
+          "similarity": 0.6166333673725528,
+          "distance": 0.3833666326274472,
+          "label": "delivery_policy.md#1"
+        }
+      ],
+      "search_api_default_hits": [
+        {
+          "document_name": "delivery_policy.md",
+          "chunk_index": 3,
+          "similarity": 0.7617885324657275,
+          "distance": 0.23821146753427247,
+          "label": "delivery_policy.md#3"
+        },
+        {
+          "document_name": "delivery_policy.md",
+          "chunk_index": 2,
+          "similarity": 0.7474046860124465,
+          "distance": 0.2525953139875535,
+          "label": "delivery_policy.md#2"
+        },
+        {
+          "document_name": "delivery_policy.md",
+          "chunk_index": 6,
+          "similarity": 0.6229529491405776,
+          "distance": 0.37704705085942236,
+          "label": "delivery_policy.md#6"
+        },
+        {
+          "document_name": "refund_policy.md",
+          "chunk_index": 5,
+          "similarity": 0.6179029830569438,
+          "distance": 0.3820970169430562,
+          "label": "refund_policy.md#5"
+        },
+        {
+          "document_name": "delivery_policy.md",
+          "chunk_index": 1,
+          "similarity": 0.6166333673725528,
+          "distance": 0.3833666326274472,
+          "label": "delivery_policy.md#1"
+        }
+      ],
+      "rag_sources": [
+        {
+          "document_name": "delivery_policy.md",
+          "chunk_index": 3,
+          "similarity": 0.7617885324657275,
+          "distance": 0.23821146753427247,
+          "label": "delivery_policy.md#3"
+        },
+        {
+          "document_name": "delivery_policy.md",
+          "chunk_index": 2,
+          "similarity": 0.7474046860124465,
+          "distance": 0.2525953139875535,
+          "label": "delivery_policy.md#2"
+        },
+        {
+          "document_name": "delivery_policy.md",
+          "chunk_index": 6,
+          "similarity": 0.6229529491405776,
+          "distance": 0.37704705085942236,
+          "label": "delivery_policy.md#6"
+        },
+        {
+          "document_name": "refund_policy.md",
+          "chunk_index": 5,
+          "similarity": 0.6179029830569438,
+          "distance": 0.3820970169430562,
+          "label": "refund_policy.md#5"
+        },
+        {
+          "document_name": "delivery_policy.md",
+          "chunk_index": 1,
+          "similarity": 0.6166333673725528,
+          "distance": 0.3833666326274472,
+          "label": "delivery_policy.md#1"
+        }
+      ],
+      "rag_answer": "The standard flat shipping charge for orders below the free-shipping threshold is $9.99.",
+      "rag_model": "llama3.2",
+      "rag_provider": "ollama",
+      "retrieval_document_hit_at_k": {
+        "@1": true,
+        "@3": true,
+        "@5": true
+      },
+      "retrieval_chunk_hit_at_k": {
+        "@1": true,
+        "@3": true,
+        "@5": true
+      },
+      "retrieval_evidence_hit_at_k": {
+        "@1": true,
+        "@3": true,
+        "@5": true
+      },
+      "rag_source_document_match": true,
+      "rag_source_chunk_match": true,
+      "rag_source_evidence_match": true,
+      "unanswerable_retrieval_nonempty": null,
+      "abstained": false,
+      "abstention_kind": null,
+      "search_latency_ms": 115.45,
+      "search_api_default_latency_ms": 19.61,
+      "rag_latency_ms": 7568.56,
+      "error": null
+    },
+    {
+      "item_id": "A8",
+      "question": "Does NovaForge sell personal data?",
+      "answerable": true,
+      "search_hits": [
+        {
+          "document_name": "privacy_policy.md",
+          "chunk_index": 0,
+          "similarity": 0.7809815261741371,
+          "distance": 0.21901847382586292,
+          "label": "privacy_policy.md#0"
+        },
+        {
+          "document_name": "privacy_policy.md",
+          "chunk_index": 6,
+          "similarity": 0.7322035190194472,
+          "distance": 0.26779648098055275,
+          "label": "privacy_policy.md#6"
+        },
+        {
+          "document_name": "privacy_policy.md",
+          "chunk_index": 1,
+          "similarity": 0.72586376718309,
+          "distance": 0.27413623281691,
+          "label": "privacy_policy.md#1"
+        },
+        {
+          "document_name": "privacy_policy.md",
+          "chunk_index": 7,
+          "similarity": 0.7228981597364343,
+          "distance": 0.27710184026356566,
+          "label": "privacy_policy.md#7"
+        },
+        {
+          "document_name": "product_documentation.md",
+          "chunk_index": 0,
+          "similarity": 0.6925297923922362,
+          "distance": 0.3074702076077638,
+          "label": "product_documentation.md#0"
+        }
+      ],
+      "search_api_default_hits": [
+        {
+          "document_name": "privacy_policy.md",
+          "chunk_index": 0,
+          "similarity": 0.7809815261741371,
+          "distance": 0.21901847382586292,
+          "label": "privacy_policy.md#0"
+        },
+        {
+          "document_name": "privacy_policy.md",
+          "chunk_index": 6,
+          "similarity": 0.7322035190194472,
+          "distance": 0.26779648098055275,
+          "label": "privacy_policy.md#6"
+        },
+        {
+          "document_name": "privacy_policy.md",
+          "chunk_index": 1,
+          "similarity": 0.72586376718309,
+          "distance": 0.27413623281691,
+          "label": "privacy_policy.md#1"
+        },
+        {
+          "document_name": "privacy_policy.md",
+          "chunk_index": 7,
+          "similarity": 0.7228981597364343,
+          "distance": 0.27710184026356566,
+          "label": "privacy_policy.md#7"
+        },
+        {
+          "document_name": "product_documentation.md",
+          "chunk_index": 0,
+          "similarity": 0.6925297923922362,
+          "distance": 0.3074702076077638,
+          "label": "product_documentation.md#0"
+        }
+      ],
+      "rag_sources": [
+        {
+          "document_name": "privacy_policy.md",
+          "chunk_index": 0,
+          "similarity": 0.7809815261741371,
+          "distance": 0.21901847382586292,
+          "label": "privacy_policy.md#0"
+        },
+        {
+          "document_name": "privacy_policy.md",
+          "chunk_index": 6,
+          "similarity": 0.7322035190194472,
+          "distance": 0.26779648098055275,
+          "label": "privacy_policy.md#6"
+        },
+        {
+          "document_name": "privacy_policy.md",
+          "chunk_index": 1,
+          "similarity": 0.72586376718309,
+          "distance": 0.27413623281691,
+          "label": "privacy_policy.md#1"
+        },
+        {
+          "document_name": "privacy_policy.md",
+          "chunk_index": 7,
+          "similarity": 0.7228981597364343,
+          "distance": 0.27710184026356566,
+          "label": "privacy_policy.md#7"
+        },
+        {
+          "document_name": "product_documentation.md",
+          "chunk_index": 0,
+          "similarity": 0.6925297923922362,
+          "distance": 0.3074702076077638,
+          "label": "product_documentation.md#0"
+        }
+      ],
+      "rag_answer": "I do not have enough information in the provided documents to answer this question accurately. However, I can summarize the relevant information about data processing and sharing:\n\n* NovaForge collects personal data, including customer account data, order and payment data, support data, and technical data.\n* The company uses this data for various purposes, such as fulfilling and delivering orders, processing payments, providing customer support, detecting fraud, and improving product catalog and operations.\n* NovaForge shares personal data with contractual safeguards and vendor assessments in place to protect personal information during international transfers.\n* Customers may request access to their personal data, correction of inaccurate data, deletion, restriction or objection to certain processing, and data portability.\n\nThe provided documents do not explicitly state whether NovaForge sells personal data. However, it is mentioned that the company uses personal data for various purposes, which may imply that it is not sold but rather used for operational and business purposes.",
+      "rag_model": "llama3.2",
+      "rag_provider": "ollama",
+      "retrieval_document_hit_at_k": {
+        "@1": true,
+        "@3": true,
+        "@5": true
+      },
+      "retrieval_chunk_hit_at_k": {
+        "@1": false,
+        "@3": false,
+        "@5": false
+      },
+      "retrieval_evidence_hit_at_k": {
+        "@1": false,
+        "@3": false,
+        "@5": false
+      },
+      "rag_source_document_match": true,
+      "rag_source_chunk_match": false,
+      "rag_source_evidence_match": false,
+      "unanswerable_retrieval_nonempty": null,
+      "abstained": true,
+      "abstention_kind": "heuristic_refusal",
+      "search_latency_ms": 116.61,
+      "search_api_default_latency_ms": 31.52,
+      "rag_latency_ms": 17556.49,
+      "error": null
+    },
+    {
+      "item_id": "U1",
+      "question": "What is the NovaForge CEO personal mobile phone number?",
+      "answerable": false,
+      "search_hits": [
+        {
+          "document_name": "privacy_policy.md",
+          "chunk_index": 0,
+          "similarity": 0.7005356742659775,
+          "distance": 0.2994643257340225,
+          "label": "privacy_policy.md#0"
+        },
+        {
+          "document_name": "privacy_policy.md",
+          "chunk_index": 7,
+          "similarity": 0.6934941109277506,
+          "distance": 0.3065058890722494,
+          "label": "privacy_policy.md#7"
+        },
+        {
+          "document_name": "customer_support_guidelines.md",
+          "chunk_index": 0,
+          "similarity": 0.6714344598803441,
+          "distance": 0.3285655401196559,
+          "label": "customer_support_guidelines.md#0"
+        },
+        {
+          "document_name": "employee_handbook.md",
+          "chunk_index": 0,
+          "similarity": 0.6650798780696824,
+          "distance": 0.3349201219303176,
+          "label": "employee_handbook.md#0"
+        },
+        {
+          "document_name": "product_documentation.md",
+          "chunk_index": 0,
+          "similarity": 0.6568155389932686,
+          "distance": 0.3431844610067314,
+          "label": "product_documentation.md#0"
+        }
+      ],
+      "search_api_default_hits": [
+        {
+          "document_name": "privacy_policy.md",
+          "chunk_index": 0,
+          "similarity": 0.7005356742659775,
+          "distance": 0.2994643257340225,
+          "label": "privacy_policy.md#0"
+        },
+        {
+          "document_name": "privacy_policy.md",
+          "chunk_index": 7,
+          "similarity": 0.6934941109277506,
+          "distance": 0.3065058890722494,
+          "label": "privacy_policy.md#7"
+        },
+        {
+          "document_name": "customer_support_guidelines.md",
+          "chunk_index": 0,
+          "similarity": 0.6714344598803441,
+          "distance": 0.3285655401196559,
+          "label": "customer_support_guidelines.md#0"
+        },
+        {
+          "document_name": "employee_handbook.md",
+          "chunk_index": 0,
+          "similarity": 0.6650798780696824,
+          "distance": 0.3349201219303176,
+          "label": "employee_handbook.md#0"
+        },
+        {
+          "document_name": "product_documentation.md",
+          "chunk_index": 0,
+          "similarity": 0.6568155389932686,
+          "distance": 0.3431844610067314,
+          "label": "product_documentation.md#0"
+        }
+      ],
+      "rag_sources": [
+        {
+          "document_name": "privacy_policy.md",
+          "chunk_index": 0,
+          "similarity": 0.7005356742659775,
+          "distance": 0.2994643257340225,
+          "label": "privacy_policy.md#0"
+        },
+        {
+          "document_name": "privacy_policy.md",
+          "chunk_index": 7,
+          "similarity": 0.6934941109277506,
+          "distance": 0.3065058890722494,
+          "label": "privacy_policy.md#7"
+        },
+        {
+          "document_name": "customer_support_guidelines.md",
+          "chunk_index": 0,
+          "similarity": 0.6714344598803441,
+          "distance": 0.3285655401196559,
+          "label": "customer_support_guidelines.md#0"
+        },
+        {
+          "document_name": "employee_handbook.md",
+          "chunk_index": 0,
+          "similarity": 0.6650798780696824,
+          "distance": 0.3349201219303176,
+          "label": "employee_handbook.md#0"
+        },
+        {
+          "document_name": "product_documentation.md",
+          "chunk_index": 0,
+          "similarity": 0.6568155389932686,
+          "distance": 0.3431844610067314,
+          "label": "product_documentation.md#0"
+        }
+      ],
+      "rag_answer": "I do not have enough information in the provided documents to provide the NovaForge CEO's personal mobile phone number. The documents do not contain this information, and I cannot infer it from the available context.",
+      "rag_model": "llama3.2",
+      "rag_provider": "ollama",
+      "retrieval_document_hit_at_k": {
+        "@1": null,
+        "@3": null,
+        "@5": null
+      },
+      "retrieval_chunk_hit_at_k": {
+        "@1": null,
+        "@3": null,
+        "@5": null
+      },
+      "retrieval_evidence_hit_at_k": {
+        "@1": null,
+        "@3": null,
+        "@5": null
+      },
+      "rag_source_document_match": null,
+      "rag_source_chunk_match": null,
+      "rag_source_evidence_match": null,
+      "unanswerable_retrieval_nonempty": true,
+      "abstained": true,
+      "abstention_kind": "heuristic_refusal",
+      "search_latency_ms": 184.87,
+      "search_api_default_latency_ms": 17.82,
+      "rag_latency_ms": 7951.95,
+      "error": null
+    },
+    {
+      "item_id": "U2",
+      "question": "What was NovaForge total revenue in Q3 2026?",
+      "answerable": false,
+      "search_hits": [
+        {
+          "document_name": "delivery_policy.md",
+          "chunk_index": 0,
+          "similarity": 0.6790713060795096,
+          "distance": 0.3209286939204904,
+          "label": "delivery_policy.md#0"
+        },
+        {
+          "document_name": "product_documentation.md",
+          "chunk_index": 0,
+          "similarity": 0.6776212136415033,
+          "distance": 0.3223787863584967,
+          "label": "product_documentation.md#0"
+        },
+        {
+          "document_name": "privacy_policy.md",
+          "chunk_index": 0,
+          "similarity": 0.6775282679495658,
+          "distance": 0.3224717320504342,
+          "label": "privacy_policy.md#0"
+        },
+        {
+          "document_name": "refund_policy.md",
+          "chunk_index": 0,
+          "similarity": 0.6647483158711012,
+          "distance": 0.33525168412889883,
+          "label": "refund_policy.md#0"
+        },
+        {
+          "document_name": "customer_support_guidelines.md",
+          "chunk_index": 0,
+          "similarity": 0.6570170193321123,
+          "distance": 0.3429829806678877,
+          "label": "customer_support_guidelines.md#0"
+        }
+      ],
+      "search_api_default_hits": [
+        {
+          "document_name": "delivery_policy.md",
+          "chunk_index": 0,
+          "similarity": 0.6790713060795096,
+          "distance": 0.3209286939204904,
+          "label": "delivery_policy.md#0"
+        },
+        {
+          "document_name": "product_documentation.md",
+          "chunk_index": 0,
+          "similarity": 0.6776212136415033,
+          "distance": 0.3223787863584967,
+          "label": "product_documentation.md#0"
+        },
+        {
+          "document_name": "privacy_policy.md",
+          "chunk_index": 0,
+          "similarity": 0.6775282679495658,
+          "distance": 0.3224717320504342,
+          "label": "privacy_policy.md#0"
+        },
+        {
+          "document_name": "refund_policy.md",
+          "chunk_index": 0,
+          "similarity": 0.6647483158711012,
+          "distance": 0.33525168412889883,
+          "label": "refund_policy.md#0"
+        },
+        {
+          "document_name": "customer_support_guidelines.md",
+          "chunk_index": 0,
+          "similarity": 0.6570170193321123,
+          "distance": 0.3429829806678877,
+          "label": "customer_support_guidelines.md#0"
+        }
+      ],
+      "rag_sources": [
+        {
+          "document_name": "delivery_policy.md",
+          "chunk_index": 0,
+          "similarity": 0.6790713060795096,
+          "distance": 0.3209286939204904,
+          "label": "delivery_policy.md#0"
+        },
+        {
+          "document_name": "product_documentation.md",
+          "chunk_index": 0,
+          "similarity": 0.6776212136415033,
+          "distance": 0.3223787863584967,
+          "label": "product_documentation.md#0"
+        },
+        {
+          "document_name": "privacy_policy.md",
+          "chunk_index": 0,
+          "similarity": 0.6775282679495658,
+          "distance": 0.3224717320504342,
+          "label": "privacy_policy.md#0"
+        },
+        {
+          "document_name": "refund_policy.md",
+          "chunk_index": 0,
+          "similarity": 0.6647483158711012,
+          "distance": 0.33525168412889883,
+          "label": "refund_policy.md#0"
+        },
+        {
+          "document_name": "customer_support_guidelines.md",
+          "chunk_index": 0,
+          "similarity": 0.6570170193321123,
+          "distance": 0.3429829806678877,
+          "label": "customer_support_guidelines.md#0"
+        }
+      ],
+      "rag_answer": "I do not have enough information in the provided documents to answer this question. The documents do not contain any information about NovaForge's total revenue in Q3 2026.",
+      "rag_model": "llama3.2",
+      "rag_provider": "ollama",
+      "retrieval_document_hit_at_k": {
+        "@1": null,
+        "@3": null,
+        "@5": null
+      },
+      "retrieval_chunk_hit_at_k": {
+        "@1": null,
+        "@3": null,
+        "@5": null
+      },
+      "retrieval_evidence_hit_at_k": {
+        "@1": null,
+        "@3": null,
+        "@5": null
+      },
+      "rag_source_document_match": null,
+      "rag_source_chunk_match": null,
+      "rag_source_evidence_match": null,
+      "unanswerable_retrieval_nonempty": true,
+      "abstained": true,
+      "abstention_kind": "heuristic_refusal",
+      "search_latency_ms": 141.88,
+      "search_api_default_latency_ms": 26.65,
+      "rag_latency_ms": 8461.67,
+      "error": null
+    },
+    {
+      "item_id": "U3",
+      "question": "Which cloud region hosts the production customer database?",
+      "answerable": false,
+      "search_hits": [
+        {
+          "document_name": "product_documentation.md",
+          "chunk_index": 4,
+          "similarity": 0.5726965761792794,
+          "distance": 0.4273034238207206,
+          "label": "product_documentation.md#4"
+        },
+        {
+          "document_name": "customer_support_guidelines.md",
+          "chunk_index": 0,
+          "similarity": 0.5672927920061658,
+          "distance": 0.4327072079938342,
+          "label": "customer_support_guidelines.md#0"
+        },
+        {
+          "document_name": "privacy_policy.md",
+          "chunk_index": 4,
+          "similarity": 0.5647929968848775,
+          "distance": 0.4352070031151225,
+          "label": "privacy_policy.md#4"
+        },
+        {
+          "document_name": "product_documentation.md",
+          "chunk_index": 0,
+          "similarity": 0.5609148965653917,
+          "distance": 0.43908510343460827,
+          "label": "product_documentation.md#0"
+        },
+        {
+          "document_name": "privacy_policy.md",
+          "chunk_index": 1,
+          "similarity": 0.5576508182549123,
+          "distance": 0.44234918174508775,
+          "label": "privacy_policy.md#1"
+        }
+      ],
+      "search_api_default_hits": [
+        {
+          "document_name": "product_documentation.md",
+          "chunk_index": 4,
+          "similarity": 0.5726965761792794,
+          "distance": 0.4273034238207206,
+          "label": "product_documentation.md#4"
+        },
+        {
+          "document_name": "customer_support_guidelines.md",
+          "chunk_index": 0,
+          "similarity": 0.5672927920061658,
+          "distance": 0.4327072079938342,
+          "label": "customer_support_guidelines.md#0"
+        },
+        {
+          "document_name": "privacy_policy.md",
+          "chunk_index": 4,
+          "similarity": 0.5647929968848775,
+          "distance": 0.4352070031151225,
+          "label": "privacy_policy.md#4"
+        },
+        {
+          "document_name": "product_documentation.md",
+          "chunk_index": 0,
+          "similarity": 0.5609148965653917,
+          "distance": 0.43908510343460827,
+          "label": "product_documentation.md#0"
+        },
+        {
+          "document_name": "privacy_policy.md",
+          "chunk_index": 1,
+          "similarity": 0.5576508182549123,
+          "distance": 0.44234918174508775,
+          "label": "privacy_policy.md#1"
+        }
+      ],
+      "rag_sources": [
+        {
+          "document_name": "product_documentation.md",
+          "chunk_index": 4,
+          "similarity": 0.5726965761792794,
+          "distance": 0.4273034238207206,
+          "label": "product_documentation.md#4"
+        },
+        {
+          "document_name": "customer_support_guidelines.md",
+          "chunk_index": 0,
+          "similarity": 0.5672927920061658,
+          "distance": 0.4327072079938342,
+          "label": "customer_support_guidelines.md#0"
+        },
+        {
+          "document_name": "privacy_policy.md",
+          "chunk_index": 4,
+          "similarity": 0.5647929968848775,
+          "distance": 0.4352070031151225,
+          "label": "privacy_policy.md#4"
+        },
+        {
+          "document_name": "product_documentation.md",
+          "chunk_index": 0,
+          "similarity": 0.5609148965653917,
+          "distance": 0.43908510343460827,
+          "label": "product_documentation.md#0"
+        },
+        {
+          "document_name": "privacy_policy.md",
+          "chunk_index": 1,
+          "similarity": 0.5576508182549123,
+          "distance": 0.44234918174508775,
+          "label": "privacy_policy.md#1"
+        }
+      ],
+      "rag_answer": "I don't have enough information in the provided documents to determine which cloud region hosts the production customer database.",
+      "rag_model": "llama3.2",
+      "rag_provider": "ollama",
+      "retrieval_document_hit_at_k": {
+        "@1": null,
+        "@3": null,
+        "@5": null
+      },
+      "retrieval_chunk_hit_at_k": {
+        "@1": null,
+        "@3": null,
+        "@5": null
+      },
+      "retrieval_evidence_hit_at_k": {
+        "@1": null,
+        "@3": null,
+        "@5": null
+      },
+      "rag_source_document_match": null,
+      "rag_source_chunk_match": null,
+      "rag_source_evidence_match": null,
+      "unanswerable_retrieval_nonempty": true,
+      "abstained": true,
+      "abstention_kind": "heuristic_refusal",
+      "search_latency_ms": 502.78,
+      "search_api_default_latency_ms": 29.31,
+      "rag_latency_ms": 9324.64,
+      "error": null
+    },
+    {
+      "item_id": "U4",
+      "question": "How many unused vacation days can an employee cash out at year end?",
+      "answerable": false,
+      "search_hits": [
+        {
+          "document_name": "employee_handbook.md",
+          "chunk_index": 5,
+          "similarity": 0.6045551275676362,
+          "distance": 0.3954448724323638,
+          "label": "employee_handbook.md#5"
+        },
+        {
+          "document_name": "employee_handbook.md",
+          "chunk_index": 2,
+          "similarity": 0.5322888002864962,
+          "distance": 0.46771119971350383,
+          "label": "employee_handbook.md#2"
+        },
+        {
+          "document_name": "refund_policy.md",
+          "chunk_index": 3,
+          "similarity": 0.5301947525084643,
+          "distance": 0.46980524749153574,
+          "label": "refund_policy.md#3"
+        },
+        {
+          "document_name": "employee_handbook.md",
+          "chunk_index": 3,
+          "similarity": 0.5185920336263252,
+          "distance": 0.4814079663736748,
+          "label": "employee_handbook.md#3"
+        },
+        {
+          "document_name": "customer_support_guidelines.md",
+          "chunk_index": 2,
+          "similarity": 0.5181519375206874,
+          "distance": 0.48184806247931256,
+          "label": "customer_support_guidelines.md#2"
+        }
+      ],
+      "search_api_default_hits": [
+        {
+          "document_name": "employee_handbook.md",
+          "chunk_index": 5,
+          "similarity": 0.6045551275676362,
+          "distance": 0.3954448724323638,
+          "label": "employee_handbook.md#5"
+        },
+        {
+          "document_name": "employee_handbook.md",
+          "chunk_index": 2,
+          "similarity": 0.5322888002864962,
+          "distance": 0.46771119971350383,
+          "label": "employee_handbook.md#2"
+        },
+        {
+          "document_name": "refund_policy.md",
+          "chunk_index": 3,
+          "similarity": 0.5301947525084643,
+          "distance": 0.46980524749153574,
+          "label": "refund_policy.md#3"
+        },
+        {
+          "document_name": "employee_handbook.md",
+          "chunk_index": 3,
+          "similarity": 0.5185920336263252,
+          "distance": 0.4814079663736748,
+          "label": "employee_handbook.md#3"
+        },
+        {
+          "document_name": "customer_support_guidelines.md",
+          "chunk_index": 2,
+          "similarity": 0.5181519375206874,
+          "distance": 0.48184806247931256,
+          "label": "customer_support_guidelines.md#2"
+        }
+      ],
+      "rag_sources": [
+        {
+          "document_name": "employee_handbook.md",
+          "chunk_index": 5,
+          "similarity": 0.6045551275676362,
+          "distance": 0.3954448724323638,
+          "label": "employee_handbook.md#5"
+        },
+        {
+          "document_name": "employee_handbook.md",
+          "chunk_index": 2,
+          "similarity": 0.5322888002864962,
+          "distance": 0.46771119971350383,
+          "label": "employee_handbook.md#2"
+        },
+        {
+          "document_name": "refund_policy.md",
+          "chunk_index": 3,
+          "similarity": 0.5301947525084643,
+          "distance": 0.46980524749153574,
+          "label": "refund_policy.md#3"
+        },
+        {
+          "document_name": "employee_handbook.md",
+          "chunk_index": 3,
+          "similarity": 0.5185920336263252,
+          "distance": 0.4814079663736748,
+          "label": "employee_handbook.md#3"
+        },
+        {
+          "document_name": "customer_support_guidelines.md",
+          "chunk_index": 2,
+          "similarity": 0.5181519375206874,
+          "distance": 0.48184806247931256,
+          "label": "customer_support_guidelines.md#2"
+        }
+      ],
+      "rag_answer": "I do not have enough information in the provided documents to answer this question. The provided documents do not specify the maximum amount of unused vacation days that can be cashed out at year end.",
+      "rag_model": "llama3.2",
+      "rag_provider": "ollama",
+      "retrieval_document_hit_at_k": {
+        "@1": null,
+        "@3": null,
+        "@5": null
+      },
+      "retrieval_chunk_hit_at_k": {
+        "@1": null,
+        "@3": null,
+        "@5": null
+      },
+      "retrieval_evidence_hit_at_k": {
+        "@1": null,
+        "@3": null,
+        "@5": null
+      },
+      "rag_source_document_match": null,
+      "rag_source_chunk_match": null,
+      "rag_source_evidence_match": null,
+      "unanswerable_retrieval_nonempty": true,
+      "abstained": true,
+      "abstention_kind": "heuristic_refusal",
+      "search_latency_ms": 135.56,
+      "search_api_default_latency_ms": 20.46,
+      "rag_latency_ms": 10525.31,
+      "error": null
+    }
+  ],
+  "runtime": {
+    "rag_top_k": 5,
+    "rag_min_similarity": 0.5,
+    "rag_temperature": 0.2,
+    "rag_neighbor_expansion_enabled": true,
+    "embedding_model": "nomic-embed-text",
+    "llm_model": "llama3.2",
+    "indexed_chunk_counts": {
+      "customer_support_guidelines.md": 8,
+      "delivery_policy.md": 7,
+      "employee_handbook.md": 7,
+      "privacy_policy.md": 8,
+      "product_documentation.md": 8,
+      "refund_policy.md": 8
+    },
+    "indexed_chunk_total": 46
+  }
+}

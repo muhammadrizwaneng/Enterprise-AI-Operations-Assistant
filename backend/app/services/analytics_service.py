@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import statistics
 from collections import defaultdict
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
 
@@ -13,12 +14,16 @@ from sqlalchemy.orm import Session
 from app.models.platform import BusinessRecord, DataImportJob, Workspace
 from app.schemas.operations import (
     AnalyticsSummaryOut,
+    AnomalyOut,
     DailyTrendOut,
     DataCoverageOut,
     DataFreshnessOut,
+    ForecastDayOut,
+    ForecastSummaryOut,
     LowStockItemOut,
     MetricDefinitionOut,
     ProductPerformanceOut,
+    ReorderSuggestionOut,
 )
 
 
@@ -250,4 +255,122 @@ def compute_workspace_analytics(
             total_rejected_rows_history=total_rejected_history,
             quality_warnings=all_warnings,
         ),
+    )
+
+
+def compute_forecast_and_anomalies(
+    db: Session,
+    workspace: Workspace,
+    *,
+    lookback_days: int = 60,
+    forecast_days: int = 7,
+) -> ForecastSummaryOut:
+    """
+    Deterministic day-of-week-weighted sales forecast, rolling-window z-score
+    anomaly detection, and stockout-velocity reorder suggestions.
+
+    Built entirely on top of compute_workspace_analytics()'s existing
+    daily_trends / low_stock_items — no ML dependency, pure stdlib statistics,
+    consistent with this engine's "deterministic facts, never LLM guesses" rule.
+    """
+    analytics = compute_workspace_analytics(db, workspace)
+    series = analytics.daily_trends[-lookback_days:] if analytics.daily_trends else []
+
+    forecast: list[ForecastDayOut] = []
+    anomalies: list[AnomalyOut] = []
+
+    if series:
+        parsed = [(date.fromisoformat(d.date), d.net_sales) for d in series]
+        by_weekday: dict[int, list[float]] = defaultdict(list)
+        for day, net_sales in parsed:
+            by_weekday[day.weekday()].append(net_sales)
+        overall_mean = statistics.mean(v for _, v in parsed)
+
+        last_date = parsed[-1][0]
+        for offset in range(1, forecast_days + 1):
+            target_date = last_date + timedelta(days=offset)
+            same_weekday = by_weekday.get(target_date.weekday(), [])
+            projected = (
+                statistics.mean(same_weekday)
+                if len(same_weekday) >= 2
+                else overall_mean
+            )
+            forecast.append(
+                ForecastDayOut(
+                    date=target_date.isoformat(),
+                    projected_net_sales=round(projected, 2),
+                )
+            )
+
+        if len(parsed) >= 5:
+            history = parsed[:-1]
+            history_values = [v for _, v in history]
+            mean = statistics.mean(history_values)
+            stdev = statistics.pstdev(history_values)
+            latest_date, latest_value = parsed[-1]
+            # When history has zero variance, any deviation at all is anomalous
+            # (a z-score would be undefined/infinite); otherwise use a 2-stdev band.
+            is_anomaly = (
+                abs(latest_value - mean) > 1e-9
+                if stdev == 0
+                else abs(latest_value - mean) > 2 * stdev
+            )
+            if is_anomaly:
+                pct = ((latest_value - mean) / mean * 100) if mean else 0.0
+                direction = "above" if latest_value > mean else "below"
+                anomalies.append(
+                    AnomalyOut(
+                        date=latest_date.isoformat(),
+                        net_sales=latest_value,
+                        expected_mean=round(mean, 2),
+                        deviation_note=(
+                            f"{abs(round(pct))}% {direction} expected "
+                            f"(based on trailing {len(history)}-day average)."
+                        ),
+                    )
+                )
+
+    # Reorder suggestions: sales velocity per SKU/item over the lookback window.
+    velocity_stmt = select(BusinessRecord).where(
+        BusinessRecord.workspace_id == workspace.id,
+        BusinessRecord.status.in_(["completed", "pending"]),
+    )
+    if series:
+        velocity_stmt = velocity_stmt.where(
+            BusinessRecord.record_date >= date.fromisoformat(series[0].date)
+        )
+    velocity_records = list(db.scalars(velocity_stmt).all())
+
+    units_by_item: dict[str, int] = defaultdict(int)
+    for rec in velocity_records:
+        key = rec.sku or rec.item_name or rec.external_id
+        units_by_item[key] += int(rec.quantity or 0)
+
+    window_days = max(1, len(series))
+    reorder_suggestions: list[ReorderSuggestionOut] = []
+    for item in analytics.low_stock_items:
+        key = item.sku or item.item_name
+        units_sold = units_by_item.get(key, 0)
+        if units_sold <= 0:
+            continue
+        velocity = units_sold / window_days
+        days_until_stockout = round(item.stock_quantity / velocity, 1)
+        if days_until_stockout <= 7:
+            reorder_suggestions.append(
+                ReorderSuggestionOut(
+                    item_name=item.item_name,
+                    sku=item.sku,
+                    stock_quantity=item.stock_quantity,
+                    estimated_days_until_stockout=days_until_stockout,
+                )
+            )
+
+    return ForecastSummaryOut(
+        workspace_id=workspace.id,
+        currency=workspace.currency,
+        generated_at=datetime.now(timezone.utc),
+        lookback_days=len(series),
+        forecast=forecast,
+        anomalies=anomalies,
+        reorder_suggestions=reorder_suggestions,
     )
