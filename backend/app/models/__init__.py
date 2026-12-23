@@ -14,6 +14,7 @@ from app.models.platform import (
     BusinessProfile,
     BusinessRecord,
     DataImportJob,
+    InboundWebhookEvent,
     IntegrationConnection,
     PlatformAccount,
     TenantDocument,
@@ -52,5 +53,6 @@ __all__ = [
     "AutomationWorkflow",
     "AutomationExecution",
     "WebhookDelivery",
+    "InboundWebhookEvent",
     "AuditLog",
 ]

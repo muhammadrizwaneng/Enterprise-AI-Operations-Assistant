@@ -15,6 +15,20 @@ for path in (str(PROJECT_ROOT), str(BACKEND_ROOT)):
         sys.path.insert(0, path)
 
 
+@pytest.fixture(autouse=True)
+def _disable_background_scheduler(monkeypatch):
+    """
+    Prevent the real in-process automation scheduler from starting during tests.
+
+    It uses app.db.session.SessionLocal directly (the real configured database),
+    not a test's dependency-overridden session, so a background job firing mid-test
+    could hit the real database from a stray thread. Tests that specifically
+    exercise scheduler logic call run_due_scheduled_workflows() directly instead.
+    """
+    monkeypatch.setattr("app.main.start_scheduler", lambda: None)
+    monkeypatch.setattr("app.main.stop_scheduler", lambda: None)
+
+
 @pytest.fixture(scope="session")
 def dataset():
     """Session-scoped generated dataset (seed=42)."""

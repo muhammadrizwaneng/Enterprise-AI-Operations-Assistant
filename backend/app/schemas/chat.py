@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field
@@ -18,6 +19,10 @@ class ChatRequest(BaseModel):
         default=None,
         max_length=4000,
         description="Optional override for this turn's system prompt.",
+    )
+    language: Literal["en", "ur", "roman_ur"] = Field(
+        default="en",
+        description="Reply language: 'en', 'ur' (Urdu script), or 'roman_ur' (Roman Urdu).",
     )
 
 

@@ -23,7 +23,10 @@ from app.schemas.operations import (
     ExecutionRunRequest,
     WorkflowDraftRequest,
 )
-from app.services.analytics_service import compute_workspace_analytics
+from app.services.analytics_service import (
+    compute_forecast_and_anomalies,
+    compute_workspace_analytics,
+)
 from app.services.auth_service import record_audit_event, sanitize_sensitive_dict
 from app.services.webhook_connector_service import (
     TEMPLATE_TO_WEBHOOK_EVENT,
@@ -31,6 +34,10 @@ from app.services.webhook_connector_service import (
     WebhookSecurityError,
     WebhookValidationError,
     dispatch_workspace_webhook,
+)
+from app.services.whatsapp_connector_service import (
+    WhatsAppDeliveryError,
+    dispatch_workspace_whatsapp_message,
 )
 
 CONTROLLED_TEMPLATES: dict[str, AutomationTemplateOut] = {
@@ -111,6 +118,38 @@ CONTROLLED_TEMPLATES: dict[str, AutomationTemplateOut] = {
             "channel": "outbound_webhook",
             "action_type": "webhook_notification",
             "execution_mode": "external_webhook",
+        },
+        requires_approval=True,
+    ),
+    "whatsapp_low_stock_alert": AutomationTemplateOut(
+        template_key="whatsapp_low_stock_alert",
+        name="WhatsApp Low-Stock Alert",
+        description=(
+            "External controlled action: sends a WhatsApp template message listing "
+            "low-stock items to the workspace's configured recipient after human approval."
+        ),
+        trigger_type="threshold:stock_level",
+        default_condition={"use_item_reorder_level": True},
+        default_action={
+            "channel": "whatsapp",
+            "action_type": "whatsapp_low_stock_alert",
+            "execution_mode": "external_whatsapp",
+        },
+        requires_approval=True,
+    ),
+    "whatsapp_daily_summary": AutomationTemplateOut(
+        template_key="whatsapp_daily_summary",
+        name="WhatsApp Daily Operations Summary",
+        description=(
+            "External controlled action: sends a WhatsApp template message with the daily "
+            "KPI summary and forecast/anomaly highlights after human approval."
+        ),
+        trigger_type="schedule:daily",
+        default_condition={"min_records": 1},
+        default_action={
+            "channel": "whatsapp",
+            "action_type": "whatsapp_daily_summary",
+            "execution_mode": "external_whatsapp",
         },
         requires_approval=True,
     ),
@@ -324,14 +363,15 @@ def _run_controlled_action(
     """Execute deterministic internal controlled action logic (no live external side effects)."""
     analytics = compute_workspace_analytics(db, workspace)
     safe_payload = sanitize_sensitive_dict(payload)
-    if workflow.template_key == "low_stock_alert":
+    if workflow.template_key in ("low_stock_alert", "whatsapp_low_stock_alert"):
         return {
             "execution_mode": "internal_controlled",
             "action": "low_stock_notification",
             "low_stock_count": len(analytics.low_stock_items),
             "items": [i.model_dump() for i in analytics.low_stock_items],
         }
-    if workflow.template_key == "daily_ops_summary":
+    if workflow.template_key in ("daily_ops_summary", "whatsapp_daily_summary"):
+        forecast = compute_forecast_and_anomalies(db, workspace)
         return {
             "execution_mode": "internal_controlled",
             "action": "ops_summary",
@@ -339,6 +379,9 @@ def _run_controlled_action(
             "net_sales": analytics.net_sales,
             "completed_orders": analytics.completed_orders_count,
             "warnings": analytics.coverage.quality_warnings,
+            "forecast": [f.model_dump() for f in forecast.forecast],
+            "anomalies": [a.model_dump() for a in forecast.anomalies],
+            "reorder_suggestions": [r.model_dump() for r in forecast.reorder_suggestions],
         }
     if workflow.template_key == "deadline_or_sla_reminder":
         return {
@@ -352,6 +395,24 @@ def _run_controlled_action(
         "approved_by_id": str(workflow.approved_by_id) if workflow.approved_by_id else None,
         "payload_echo": safe_payload,
     }
+
+
+def _build_whatsapp_body_params(result_payload: dict[str, Any]) -> list[str]:
+    """Build the WhatsApp template body parameters from a controlled-action result."""
+    action = result_payload.get("action")
+    if action == "low_stock_notification":
+        items = result_payload.get("items") or []
+        names = ", ".join(str(i.get("item_name")) for i in items[:5]) or "none"
+        return [str(result_payload.get("low_stock_count", 0)), names]
+    if action == "ops_summary":
+        anomalies = result_payload.get("anomalies") or []
+        anomaly_note = anomalies[0].get("deviation_note") if anomalies else "No anomalies detected."
+        return [
+            f"{result_payload.get('currency', '')} {result_payload.get('net_sales', 0)}",
+            str(result_payload.get("completed_orders", 0)),
+            str(anomaly_note),
+        ]
+    return [str(result_payload.get("action", "update"))]
 
 
 def _recent_execution_count(db: Session, *, workspace_id: UUID, workflow_id: UUID) -> int:
@@ -542,10 +603,28 @@ def execute_workflow(
                     "webhook_event": delivery.event_type,
                     "webhook_http_status": delivery.http_status_code,
                 }
+
+            if (workflow.action_config or {}).get("channel") == "whatsapp":
+                body_params = _build_whatsapp_body_params(result_payload)
+                whatsapp_log = dispatch_workspace_whatsapp_message(
+                    db,
+                    workspace=workspace,
+                    workflow=workflow,
+                    execution=execution,
+                    actor=account,
+                    body_params=body_params,
+                )
+                result_payload = {
+                    **result_payload,
+                    "whatsapp_log_id": str(whatsapp_log.id),
+                    "whatsapp_status": whatsapp_log.status,
+                }
             final_status = "succeeded"
             last_error = None
             break
         except (WebhookDeliveryError, WebhookValidationError, WebhookSecurityError) as exc:
+            last_error = str(exc)[:300]
+        except WhatsAppDeliveryError as exc:
             last_error = str(exc)[:300]
         except Exception:
             last_error = "Controlled action execution failed"

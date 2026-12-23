@@ -149,7 +149,9 @@ class ImportValidationError(ValueError):
     """Sanitized import validation error that never embeds raw user cell data."""
 
 
-def _validate_upload_filename_and_bytes(filename: str, raw_bytes: bytes) -> str:
+def _validate_upload_filename_and_bytes(
+    filename: str, raw_bytes: bytes, *, max_bytes: int = MAX_IMPORT_BYTES
+) -> str:
     """Verify extension, size bounds, and magic bytes; returns normalized extension."""
     cleaned_name = (filename or "").strip()
     lower = cleaned_name.lower()
@@ -165,9 +167,9 @@ def _validate_upload_filename_and_bytes(filename: str, raw_bytes: bytes) -> str:
 
     if len(raw_bytes) == 0:
         raise ImportValidationError("Uploaded file is empty.")
-    if len(raw_bytes) > MAX_IMPORT_BYTES:
+    if len(raw_bytes) > max_bytes:
         raise ImportValidationError(
-            f"File exceeds maximum allowed upload size of {MAX_IMPORT_BYTES // (1024 * 1024)} MB."
+            f"File exceeds maximum allowed upload size of {max_bytes // (1024 * 1024)} MB."
         )
 
     if ext == ".xlsx":
@@ -283,10 +285,10 @@ def _read_xlsx_zip_checked(raw_bytes: bytes) -> list[dict[str, Any]]:
 
 
 def parse_tabular_bytes(
-    filename: str, raw_bytes: bytes
+    filename: str, raw_bytes: bytes, *, max_bytes: int = MAX_IMPORT_BYTES
 ) -> tuple[str, list[str], list[dict[str, Any]]]:
     """Validate and parse CSV or XLSX bytes into (source_type, columns, rows)."""
-    ext = _validate_upload_filename_and_bytes(filename, raw_bytes)
+    ext = _validate_upload_filename_and_bytes(filename, raw_bytes, max_bytes=max_bytes)
     if ext == ".xlsx":
         # Always validate ZIP limits before reading with openpyxl or stdlib fallback
         _read_xlsx_zip_checked(raw_bytes)
@@ -467,9 +469,10 @@ def preview_upload(
     raw_bytes: bytes,
     *,
     industry: str = "other",
+    max_bytes: int = MAX_IMPORT_BYTES,
 ) -> ImportPreviewResponse:
     """Return column detection, suggested mapping, PHI check, and redacted sample rows."""
-    source_type, columns, rows = parse_tabular_bytes(filename, raw_bytes)
+    source_type, columns, rows = parse_tabular_bytes(filename, raw_bytes, max_bytes=max_bytes)
     mapping = suggest_column_mapping(columns)
     phi_cols = detect_phi_columns(columns)
     sensitive_set = set(phi_cols)
@@ -604,6 +607,7 @@ def commit_tabular_import(
     entity_type: str = "orders",
     column_mapping: dict[str, str] | None = None,
     approved_sensitive_mapping_policy: bool = False,
+    max_bytes: int = MAX_IMPORT_BYTES,
 ) -> tuple[DataImportJob, list[ImportRejectedRow]]:
     """
     Validate, redact, clean, deduplicate, and ingest rows into BusinessRecord.
@@ -617,7 +621,7 @@ def commit_tabular_import(
             f"Invalid entity_type '{norm_entity_type}'. Allowed: {sorted(ALLOWED_ENTITY_TYPES)}."
         )
 
-    source_type, columns, rows = parse_tabular_bytes(filename, raw_bytes)
+    source_type, columns, rows = parse_tabular_bytes(filename, raw_bytes, max_bytes=max_bytes)
     phi_cols = detect_phi_columns(columns)
     sensitive_set = set(phi_cols)
 

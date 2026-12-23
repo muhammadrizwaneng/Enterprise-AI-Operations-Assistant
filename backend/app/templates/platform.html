@@ -12,6 +12,7 @@
       --shadow:0 12px 32px rgba(16,36,62,.08);
     }
     *{box-sizing:border-box}
+    [hidden]{display:none !important}
     body{margin:0;font-family:Inter,"Segoe UI",sans-serif;color:var(--ink);background:var(--bg)}
     button,input,select,textarea{font:inherit}
     .shell{max-width:1380px;margin:0 auto;padding:18px 22px 42px}
@@ -29,6 +30,7 @@
     .tab.active{background:var(--navy);color:#fff}
     .pane{display:none;padding:20px}.pane.active{display:block}
     h2{margin:0 0 6px;font-size:18px}
+    h3{margin:0 0 8px;font-size:14px}
     .sub{margin:0 0 16px;color:var(--muted);font-size:13px}
     .row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:12px}
     .row-3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:12px}
@@ -49,8 +51,22 @@
     .b-ok{background:var(--green-soft);color:var(--green)}
     .b-warn{background:var(--amber-soft);color:var(--amber)}
     .b-err{background:var(--danger-soft);color:var(--danger)}
-    pre{background:#0f1d30;color:#e7eef7;padding:12px;border-radius:10px;overflow:auto;font-size:12px;max-height:280px}
-    .status-bar{margin-bottom:12px;padding:10px 14px;border-radius:12px;background:#fff;border:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;font-size:13px}
+    pre{background:#0f1d30;color:#e7eef7;padding:12px;border-radius:10px;overflow:auto;font-size:12px;max-height:280px;margin:0}
+    pre.report-text{background:#fcfdff;color:var(--ink);border:1px solid var(--line)}
+    .status-bar{margin-bottom:12px;padding:10px 14px;border-radius:12px;background:#fff;border:1px solid var(--line);display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;font-size:13px}
+    .auth-card,#workspaceSetupPanel.standalone{max-width:520px;margin:48px auto;padding:28px}
+    .checkbox-group{display:flex;flex-wrap:wrap;gap:10px 16px}
+    label.check{flex-direction:row;align-items:center;gap:6px;font-weight:500;color:var(--ink);font-size:13px}
+    .outcome{background:#fafcff;border:1px solid var(--line);border-radius:10px;padding:12px;font-size:13px;color:var(--ink)}
+    .outcome-summary div{margin-bottom:4px}
+    .raw-toggle{margin-top:6px;font-size:12px;padding:6px 10px}
+    .data-table-wrap{overflow-x:auto;margin-top:6px}
+    table.data-table{border-collapse:collapse;font-size:12px;width:100%}
+    table.data-table th,table.data-table td{border:1px solid var(--line);padding:4px 8px;text-align:left;vertical-align:top}
+    table.data-table thead th,table.data-table tbody th{background:var(--bg);font-weight:700;white-space:nowrap}
+    .muted{color:var(--muted);font-style:italic}
+    details summary{cursor:pointer;color:var(--muted);font-size:13px;font-weight:600}
+    #flashMsg{font-weight:600;min-height:18px;margin-bottom:10px;color:var(--green)}
     @media (max-width:920px){.grid,.row,.row-3,.kpi-grid{grid-template-columns:1fr}}
   </style>
 </head>
@@ -61,7 +77,7 @@
       <div class="logo">OP</div>
       <div>
         <h1>Universal AI Business Operations Platform</h1>
-        <p>Tenant-isolated · Deterministic Metrics · Grounded AI · Approval-Gated Automations</p>
+        <p>Your business data, explained &amp; automated</p>
       </div>
     </div>
     <div class="navlinks">
@@ -72,166 +88,283 @@
     </div>
   </div>
 
-  <div class="status-bar">
+  <div id="flashMsg"></div>
+
+  <div class="status-bar" id="statusBar" hidden>
     <div>
-      <strong>Session:</strong> <span id="sessionInfo">Not signed in</span>
-      &nbsp;|&nbsp;
-      <strong>Active Workspace:</strong>
-      <select id="workspaceSelect" style="padding:4px 8px;min-width:200px"></select>
+      <strong>Signed in as:</strong> <span id="sessionInfo">-</span>
     </div>
-    <div id="flashMsg" style="font-weight:600;color:var(--green)"></div>
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+      <span id="workspaceSwitcher" style="display:flex;align-items:center;gap:8px" hidden>
+        <strong>Workspace:</strong>
+        <select id="workspaceSelect" style="padding:4px 8px;min-width:180px"></select>
+        <button class="btn btn-ghost" id="newWorkspaceBtn" onclick="toggleNewWorkspacePanel()">+ New workspace</button>
+      </span>
+      <button class="btn btn-ghost" onclick="signOut()">Sign out</button>
+    </div>
   </div>
 
-  <div class="grid">
+  <!-- Screen: Sign in / Register -->
+  <section id="screen-auth" class="card auth-card">
+    <h2>Sign in</h2>
+    <p class="sub">Sign in to your account, or create a new one if you're new here.</p>
+    <label>Email <input id="authEmail" placeholder="owner@business.local" /></label><br/>
+    <label>Full Name (only needed when creating an account) <input id="authName" placeholder="Business Owner" /></label><br/>
+    <label>Password (8+ characters) <input id="authPass" type="password" placeholder="StrongPass123" /></label><br/>
+    <div style="display:flex;gap:8px;margin-top:8px">
+      <button class="btn btn-green" onclick="loginUser()">Sign In</button>
+      <button class="btn btn-primary" onclick="registerUser()">Create Account</button>
+    </div>
+  </section>
+
+  <!-- Workspace setup: shown standalone for a brand-new account, or as a toggleable panel in the dashboard -->
+  <section id="workspaceSetupPanel" class="card" hidden>
+    <h2>Set up your business</h2>
+    <p class="sub">Tell us a little about your business — you can add more detail later.</p>
+    <div class="row">
+      <label>Business Name <input id="wsName" placeholder="Al-Shifa Medical Store" /></label>
+      <label>Industry
+        <select id="wsIndustry">
+          <option value="medical_store">Medical Store / Pharmacy</option>
+          <option value="ecommerce">E-commerce</option>
+          <option value="wholesale_retail">Wholesale / Retail</option>
+          <option value="restaurant">Restaurant</option>
+          <option value="agency">AI / Content Agency</option>
+          <option value="other">Other</option>
+        </select>
+      </label>
+    </div>
+    <div class="row">
+      <label>Currency
+        <select id="wsCurrency">
+          <option value="PKR">PKR — Pakistani Rupee</option>
+          <option value="USD">USD — US Dollar</option>
+          <option value="EUR">EUR — Euro</option>
+          <option value="GBP">GBP — British Pound</option>
+          <option value="AED">AED — UAE Dirham</option>
+          <option value="INR">INR — Indian Rupee</option>
+          <option value="SAR">SAR — Saudi Riyal</option>
+        </select>
+      </label>
+      <label>Timezone <select id="wsTimezone"></select></label>
+    </div>
+    <label style="flex-direction:row;align-items:center;gap:8px;margin:8px 0">
+      <input id="wsTerms" type="checkbox" checked /> I agree to the data-use &amp; privacy terms
+    </label>
+    <div style="display:flex;gap:8px;align-items:center">
+      <button class="btn btn-green" onclick="createWorkspace()">Create Workspace</button>
+      <button class="btn btn-ghost" id="cancelNewWorkspaceBtn" onclick="hideNewWorkspacePanel()" hidden>Cancel</button>
+    </div>
+  </section>
+
+  <!-- Dashboard -->
+  <div class="grid" id="screen-dashboard" hidden>
     <aside class="sidebar">
-      <button class="tab active" data-tab="auth">1. Account & Workspace</button>
-      <button class="tab" data-tab="onboarding">2. Onboarding & Discovery</button>
-      <button class="tab" data-tab="import">3. Data Import & Quality</button>
-      <button class="tab" data-tab="analytics">4. Analytics Dashboard</button>
-      <button class="tab" data-tab="analysis">5. AI Analysis & Export</button>
-      <button class="tab" data-tab="rag">6. Business Knowledge RAG</button>
-      <button class="tab" data-tab="automation">7. Automations & Approvals</button>
+      <button class="tab active" data-tab="onboarding">Business Profile</button>
+      <button class="tab" data-tab="import">Upload Your Data</button>
+      <button class="tab" data-tab="analytics">Reports &amp; Insights</button>
+      <button class="tab" data-tab="analysis">AI Summary</button>
+      <button class="tab" data-tab="rag">Ask Your Documents</button>
+      <button class="tab" data-tab="automation">Alerts &amp; Automation</button>
     </aside>
 
     <main class="card">
-      <!-- 1. Auth & Workspace -->
-      <section class="pane active" id="pane-auth">
-        <h2>Account & Tenant Workspace</h2>
-        <p class="sub">Sign in or register, then create a business workspace with explicit data-use consent.</p>
+      <!-- Business Profile -->
+      <section class="pane active" id="pane-onboarding">
+        <h2>Business Profile</h2>
+        <p class="sub">Tell us about your business so reports and suggestions make sense for you.</p>
         <div class="row">
-          <div class="box">
-            <h3>Register / Login</h3>
-            <label>Email <input id="authEmail" placeholder="owner@business.local" /></label><br/>
-            <label>Full Name (register) <input id="authName" placeholder="Business Owner" /></label><br/>
-            <label>Password (8+ chars) <input id="authPass" type="password" placeholder="StrongPass123" /></label><br/>
-            <div style="display:flex;gap:8px;margin-top:8px">
-              <button class="btn btn-primary" onclick="registerUser()">Register</button>
-              <button class="btn btn-green" onclick="loginUser()">Login</button>
-            </div>
-          </div>
-          <div class="box">
-            <h3>Create Workspace</h3>
-            <label>Business Name <input id="wsName" placeholder="Al-Shifa Medical Store" /></label><br/>
-            <label>Industry
-              <select id="wsIndustry">
-                <option value="medical_store">Medical Store / Pharmacy (no patient PHI)</option>
-                <option value="ecommerce">E-commerce</option>
-                <option value="wholesale_retail">Wholesale / Retail</option>
-                <option value="restaurant">Restaurant</option>
-                <option value="agency">AI / Content Agency</option>
-                <option value="other">Other</option>
-              </select>
-            </label><br/>
-            <div class="row">
-              <label>Currency <input id="wsCurrency" value="USD" /></label>
-              <label>Timezone <input id="wsTimezone" value="UTC" /></label>
-            </div>
-            <label style="flex-direction:row;align-items:center;gap:8px;margin:8px 0">
-              <input id="wsTerms" type="checkbox" checked /> I accept tenant data-use & privacy terms
-            </label>
-            <button class="btn btn-green" onclick="createWorkspace()">Create Workspace</button>
-          </div>
+          <label>What do you sell or offer? <input id="profProducts" placeholder="e.g. Medicines, Supplements" /></label>
+          <label>Anything else we should know? <input id="discNotes" placeholder="e.g. We run 2 branches and want low-stock alerts." /></label>
         </div>
-      </section>
 
-      <!-- 2. Onboarding & Discovery -->
-      <section class="pane" id="pane-onboarding">
-        <h2>Universal Business Onboarding & Discovery Agent</h2>
-        <p class="sub">Confirmed facts, owner assumptions, unknowns, and AI hypotheses are tracked separately.</p>
         <div class="row">
-          <label>Products / Services (comma-separated) <input id="profProducts" placeholder="OTC medicines, Supplements" /></label>
-          <label>Sales Channels (comma-separated) <input id="profChannels" placeholder="Walk-in Counter, Online" /></label>
+          <div class="box">
+            <h3>How do you sell?</h3>
+            <div class="checkbox-group">
+              <label class="check"><input type="checkbox" data-group="channels" value="Walk-in Counter" /> Walk-in Counter</label>
+              <label class="check"><input type="checkbox" data-group="channels" value="Online Store" /> Online Store</label>
+              <label class="check"><input type="checkbox" data-group="channels" value="WhatsApp Orders" /> WhatsApp Orders</label>
+              <label class="check"><input type="checkbox" data-group="channels" value="Marketplace (Daraz/Amazon)" /> Marketplace (Daraz/Amazon)</label>
+              <label class="check"><input type="checkbox" data-group="channels" value="Wholesale / Distributor" /> Wholesale / Distributor</label>
+            </div>
+            <input id="other-channels" placeholder="Other (optional)" style="margin-top:8px" />
+          </div>
+          <div class="box">
+            <h3>Where does your data come from?</h3>
+            <div class="checkbox-group">
+              <label class="check"><input type="checkbox" data-group="sources" value="POS Export (CSV/Excel)" /> POS Export (CSV/Excel)</label>
+              <label class="check"><input type="checkbox" data-group="sources" value="Manual Excel Sheet" /> Manual Excel Sheet</label>
+              <label class="check"><input type="checkbox" data-group="sources" value="Accounting Software" /> Accounting Software</label>
+              <label class="check"><input type="checkbox" data-group="sources" value="None yet" /> None yet</label>
+            </div>
+            <input id="other-sources" placeholder="Other (optional)" style="margin-top:8px" />
+          </div>
         </div>
-        <div class="row">
-          <label>Data Sources (comma-separated) <input id="profSources" placeholder="POS CSV Export, Excel Stock Sheet" /></label>
-          <label>Pain Points (comma-separated) <input id="profPain" placeholder="Manual daily sales report, Stockouts" /></label>
+
+        <div class="box">
+          <h3>What's your biggest challenge right now?</h3>
+          <div class="checkbox-group">
+            <label class="check"><input type="checkbox" data-group="pain" value="Manual daily sales report" /> Manual daily sales report</label>
+            <label class="check"><input type="checkbox" data-group="pain" value="Frequent stockouts" /> Frequent stockouts</label>
+            <label class="check"><input type="checkbox" data-group="pain" value="Late payments / collections" /> Late payments / collections</label>
+            <label class="check"><input type="checkbox" data-group="pain" value="Hard to track multiple branches" /> Hard to track multiple branches</label>
+            <label class="check"><input type="checkbox" data-group="pain" value="Not sure yet" /> Not sure yet</label>
+          </div>
+          <input id="other-pain" placeholder="Other (optional)" style="margin-top:8px" />
         </div>
-        <div class="row">
-          <label>Owner Assumptions (comma-separated) <input id="profAssumptions" placeholder="Weekend demand is 30% higher" /></label>
-          <label>Discovery Notes / Answers <input id="discNotes" placeholder="We run 2 branches and want low-stock alerts." /></label>
-        </div>
+
+        <details style="margin:12px 0">
+          <summary>Advanced (optional)</summary>
+          <label style="margin-top:8px">Any assumptions about your business we should know?
+            <input id="profAssumptions" placeholder="e.g. Weekend demand is 30% higher" />
+          </label>
+        </details>
+
         <div style="display:flex;gap:8px;margin-bottom:12px">
           <button class="btn btn-primary" onclick="saveProfile()">Save Profile</button>
           <button class="btn btn-green" onclick="runDiscovery()">Run Discovery Agent</button>
         </div>
-        <pre id="profileOutput">Save or load a workspace profile to view confirmed facts vs unknowns.</pre>
+        <div id="profileOutput" class="outcome">Save your profile to see a summary here.</div>
       </section>
 
-      <!-- 3. Data Import -->
+      <!-- Upload Your Data -->
       <section class="pane" id="pane-import">
-        <h2>CSV / Excel Data Import & Quality Warnings</h2>
-        <p class="sub">Preview mappings, inspect rejected row reasons, or load safe synthetic demo data.</p>
+        <h2>Upload Your Data</h2>
+        <p class="sub">Upload a CSV/Excel export from your POS or accounting tool, or try it first with sample data.</p>
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px">
           <input type="file" id="importFile" accept=".csv,.xlsx" />
           <button class="btn btn-ghost" onclick="previewImport()">Preview File</button>
-          <button class="btn btn-primary" onclick="commitImport()">Commit Import</button>
-          <button class="btn btn-green" onclick="loadSynthetic()">Load Synthetic Industry Demo Data</button>
+          <button class="btn btn-primary" onclick="commitImport()">Confirm &amp; Upload</button>
+          <button class="btn btn-green" onclick="loadSynthetic()">Try With Sample Data</button>
         </div>
-        <pre id="importOutput">Upload a CSV/XLSX file or load synthetic industry data.</pre>
+        <div id="importOutput" class="outcome">Upload a CSV/XLSX file, or try sample data to explore the dashboard.</div>
       </section>
 
-      <!-- 4. Analytics -->
+      <!-- Reports & Insights -->
       <section class="pane" id="pane-analytics">
-        <h2>Deterministic Business Analytics</h2>
-        <p class="sub">All numbers below are calculated deterministically by SQL/Python over your tenant records.</p>
-        <button class="btn btn-primary" onclick="loadAnalytics()">Refresh Analytics</button>
+        <h2>Reports &amp; Insights</h2>
+        <p class="sub">These numbers are calculated directly from your data — never guessed by AI.</p>
+        <button class="btn btn-primary" onclick="loadAnalytics()">Refresh</button>
         <div class="kpi-grid">
           <div class="kpi"><span>Net Sales</span><strong id="kpiNet">-</strong></div>
           <div class="kpi"><span>Gross Sales</span><strong id="kpiGross">-</strong></div>
           <div class="kpi"><span>Avg Order Value</span><strong id="kpiAov">-</strong></div>
           <div class="kpi"><span>Low-Stock Items</span><strong id="kpiStock">-</strong></div>
         </div>
-        <pre id="analyticsOutput">Click Refresh Analytics to compute metrics.</pre>
-      </section>
+        <div id="analyticsOutput" class="outcome">Click Refresh to see your numbers.</div>
 
-      <!-- 5. AI Analysis -->
-      <section class="pane" id="pane-analysis">
-        <h2>Grounded AI Analysis & Export</h2>
-        <p class="sub">Numeric claims strictly trace to deterministic metrics; assumptions are explicitly labelled.</p>
-        <div style="display:flex;gap:8px;margin-bottom:12px">
-          <button class="btn btn-green" onclick="generateAnalysis(false)">Generate Grounded Report</button>
-          <button class="btn btn-primary" onclick="generateAnalysis(true)">Generate with Local LLM Narration</button>
-          <button class="btn btn-ghost" onclick="exportLatestReport()">Export Markdown</button>
+        <div class="box">
+          <h3>Forecast &amp; Unusual Activity</h3>
+          <p class="sub" style="margin:0 0 10px">A 7-day sales forecast, unusual-day alerts, and low-stock reorder reminders — all calculated directly from your data.</p>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <label style="flex-direction:row;align-items:center;gap:6px">
+              <input id="forecastNarrate" type="checkbox" /> Explain in plain language (uses local AI)
+            </label>
+            <button class="btn btn-green" onclick="loadForecast()">Refresh Forecast</button>
+          </div>
+          <div id="forecastOutput" class="outcome" style="margin-top:10px">Click Refresh Forecast to see what's expected next week.</div>
         </div>
-        <pre id="analysisOutput">Generate a report to inspect observed facts, risks, bottlenecks, and recommendations.</pre>
       </section>
 
-      <!-- 6. Tenant RAG -->
+      <!-- AI Summary -->
+      <section class="pane" id="pane-analysis">
+        <h2>AI Summary</h2>
+        <p class="sub">A plain-language summary of your numbers, with clear risks and suggestions. Numbers are never invented — only explained.</p>
+        <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap">
+          <button class="btn btn-green" onclick="generateAnalysis(false)">Generate Summary</button>
+          <button class="btn btn-primary" onclick="generateAnalysis(true)">Generate With AI Narration</button>
+          <button class="btn btn-ghost" onclick="exportLatestReport()">Download as Text</button>
+        </div>
+        <div id="analysisOutput" class="outcome">Generate a summary to see strengths, risks, and suggestions.</div>
+      </section>
+
+      <!-- Ask Your Documents -->
       <section class="pane" id="pane-rag">
-        <h2>Tenant-Scoped Business Knowledge (RAG)</h2>
-        <p class="sub">Documents are strictly isolated to your workspace and filtered by user role.</p>
+        <h2>Ask Your Documents</h2>
+        <p class="sub">Upload a policy or guide (like a return policy), then ask questions about it in plain language. Answers only use your own documents.</p>
         <div class="row">
           <div class="box">
-            <h3>Ingest SOP / Policy</h3>
+            <h3>Add a Document</h3>
             <label>Title <input id="docTitle" placeholder="Store Return Policy" /></label><br/>
+            <label>Add content by
+              <select id="docSourceMode" onchange="onDocSourceModeChange()">
+                <option value="paste">Typing/pasting it myself</option>
+                <option value="file">Uploading a PDF or TXT file</option>
+                <option value="link">Providing a link</option>
+              </select>
+            </label>
+            <div id="docFileRow" hidden style="display:flex;gap:8px;align-items:center;margin:8px 0">
+              <input type="file" id="docFile" accept=".pdf,.txt" />
+              <button type="button" class="btn btn-ghost" onclick="fetchDocFromFile()">Fetch Content</button>
+            </div>
+            <div id="docLinkRow" hidden style="display:flex;gap:8px;align-items:center;margin:8px 0">
+              <input id="docUrl" placeholder="https://example.com/return-policy" style="flex:1" />
+              <button type="button" class="btn btn-ghost" onclick="fetchDocFromLink()">Fetch Content</button>
+            </div>
             <label>Content <textarea id="docContent" placeholder="Returns are accepted within 14 days with original receipt..."></textarea></label><br/>
-            <button class="btn btn-primary" onclick="ingestDoc()">Ingest Document</button>
+            <div id="docFetchStatus" class="outcome" style="display:none;margin-bottom:10px"></div>
+            <button class="btn btn-primary" onclick="ingestDoc()">Save Document</button>
           </div>
           <div class="box">
-            <h3>Ask Knowledge Base</h3>
+            <h3>Ask a Question</h3>
             <label>Question <input id="ragQuestion" placeholder="What is our return window?" /></label><br/>
-            <button class="btn btn-green" onclick="askTenantRag()">Ask Tenant RAG</button>
-            <pre id="ragOutput" style="margin-top:10px">Ask a question after ingesting a policy or SOP.</pre>
+            <label>Reply Language
+              <select id="ragLanguage">
+                <option value="en">English</option>
+                <option value="ur">اردو (Urdu script)</option>
+                <option value="roman_ur">Roman Urdu</option>
+              </select>
+            </label><br/>
+            <label style="flex-direction:row;align-items:center;gap:6px;margin:6px 0">
+              <input id="ragUseLlm" type="checkbox" /> Use AI to answer in full sentences (needed for Urdu/Roman Urdu)
+            </label>
+            <button class="btn btn-green" onclick="askTenantRag()">Ask</button>
+            <div id="ragOutput" class="outcome" style="margin-top:10px">Ask a question after adding a document.</div>
           </div>
         </div>
       </section>
 
-      <!-- 7. Automation -->
+      <!-- Alerts & Automation -->
       <section class="pane" id="pane-automation">
-        <h2>Controlled Automations, Approval Inbox & Kill Switch</h2>
-        <p class="sub">Only controlled templates are allowed. Unapproved or paused workflows cannot execute.</p>
+        <h2>Alerts &amp; Automation</h2>
+        <p class="sub">Choose an alert, approve it once, and it runs automatically from then on — nothing happens without your approval, and you can pause anytime.</p>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
           <select id="templateSelect" style="min-width:260px">
-            <option value="low_stock_alert">Low-Stock & Reorder Alert</option>
+            <option value="low_stock_alert">Low-Stock &amp; Reorder Alert</option>
             <option value="daily_ops_summary">Daily Operations Summary</option>
-            <option value="deadline_or_sla_reminder">Pending Order / SLA Reminder</option>
+            <option value="deadline_or_sla_reminder">Pending Order Reminder</option>
             <option value="refund_review_action">Refund / Financial Adjustment (High Risk)</option>
+            <option value="whatsapp_low_stock_alert">WhatsApp: Low-Stock Alert</option>
+            <option value="whatsapp_daily_summary">WhatsApp: Daily Summary + Forecast</option>
           </select>
-          <button class="btn btn-primary" onclick="draftWorkflow()">Draft Workflow</button>
-          <button class="btn btn-ghost" onclick="loadWorkflows()">Refresh Workflows & Logs</button>
+          <button class="btn btn-primary" onclick="draftWorkflow()">Add Alert</button>
+          <button class="btn btn-ghost" onclick="loadWorkflows()">Refresh</button>
         </div>
         <div id="workflowList"></div>
-        <pre id="executionOutput" style="margin-top:12px">Execution history will appear here.</pre>
+        <div id="executionOutput" class="outcome" style="margin-top:12px">Run history will appear here.</div>
+
+        <div class="box">
+          <h3>WhatsApp Alerts</h3>
+          <p class="sub" style="margin:0 0 10px">
+            Needed before the WhatsApp alerts above can send messages.
+            Leave Access Token blank to stay in <strong>demo mode</strong> (alerts are logged but not actually sent) — useful for trying things out before connecting a real WhatsApp Business account.
+          </p>
+          <div class="row-3">
+            <label>Phone Number ID <input id="waPhoneNumberId" placeholder="123456789012345" /></label>
+            <label>Recipient Phone (with country code) <input id="waRecipientPhone" placeholder="+15550001111" /></label>
+            <label>Template Name <input id="waTemplateName" placeholder="daily_alert" /></label>
+          </div>
+          <div class="row">
+            <label>Template Language Code <input id="waTemplateLanguage" value="en_US" /></label>
+            <label>Access Token (optional — blank = demo mode) <input id="waAccessToken" type="password" placeholder="EAAG..." /></label>
+          </div>
+          <div style="display:flex;gap:8px;margin-top:8px">
+            <button class="btn btn-primary" onclick="saveWhatsAppIntegration()">Save WhatsApp Settings</button>
+            <button class="btn btn-ghost" onclick="loadWhatsAppMessages()">Refresh Message Log</button>
+          </div>
+          <div id="whatsappOutput" class="outcome" style="margin-top:10px">Save your WhatsApp settings, then approve &amp; run a WhatsApp alert above.</div>
+        </div>
       </section>
     </main>
   </div>
@@ -240,7 +373,20 @@
 <script>
 let token = localStorage.getItem('platform_token') || '';
 let currentWorkspaceId = localStorage.getItem('platform_ws') || '';
+let workspaces = [];
 let latestReportId = '';
+
+const COMMON_TIMEZONES = ['Asia/Karachi', 'UTC', 'Asia/Dubai', 'Asia/Kolkata', 'Europe/London', 'America/New_York'];
+
+function populateTimezones() {
+  const sel = document.getElementById('wsTimezone');
+  let detected = '';
+  try { detected = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch {}
+  const list = [...COMMON_TIMEZONES];
+  if (detected && !list.includes(detected)) list.unshift(detected);
+  sel.innerHTML = list.map(tz => `<option value="${tz}">${tz}</option>`).join('');
+  if (detected) sel.value = detected;
+}
 
 document.querySelectorAll('.tab').forEach(btn => {
   btn.addEventListener('click', () => {
@@ -260,6 +406,122 @@ function flash(msg, isErr=false) {
   const el = document.getElementById('flashMsg');
   el.style.color = isErr ? 'var(--danger)' : 'var(--green)';
   el.textContent = msg;
+}
+
+// Builds a spreadsheet-style nested <table> from any JSON-like value, instead of a
+// raw JSON dump — easier for a non-technical user to read. Arrays of objects become
+// a table with one column per key; plain objects become a Field/Value table; nested
+// objects/arrays recurse (bounded depth) into sub-tables. All text is inserted via
+// textContent/createElement (never innerHTML) since values can be user-supplied.
+function buildValueTable(value, depth = 0) {
+  if (value === null || value === undefined || typeof value !== 'object') {
+    return document.createTextNode(value === null || value === undefined ? '' : String(value));
+  }
+  if (Array.isArray(value)) {
+    if (value.length === 0) {
+      const span = document.createElement('span');
+      span.className = 'muted';
+      span.textContent = '(none)';
+      return span;
+    }
+    const allRowObjects = depth < 3 && value.every(v => v && typeof v === 'object' && !Array.isArray(v));
+    const table = document.createElement('table');
+    table.className = 'data-table';
+    if (allRowObjects) {
+      const columns = [];
+      value.forEach(row => Object.keys(row).forEach(k => { if (!columns.includes(k)) columns.push(k); }));
+      const thead = document.createElement('thead');
+      const headRow = document.createElement('tr');
+      columns.forEach(c => {
+        const th = document.createElement('th');
+        th.textContent = c;
+        headRow.appendChild(th);
+      });
+      thead.appendChild(headRow);
+      table.appendChild(thead);
+      const tbody = document.createElement('tbody');
+      value.forEach(row => {
+        const tr = document.createElement('tr');
+        columns.forEach(c => {
+          const td = document.createElement('td');
+          td.appendChild(buildValueTable(row[c], depth + 1));
+          tr.appendChild(td);
+        });
+        tbody.appendChild(tr);
+      });
+      table.appendChild(tbody);
+    } else {
+      const tbody = document.createElement('tbody');
+      value.forEach(item => {
+        const tr = document.createElement('tr');
+        const td = document.createElement('td');
+        td.appendChild(buildValueTable(item, depth + 1));
+        tr.appendChild(td);
+        tbody.appendChild(tr);
+      });
+      table.appendChild(tbody);
+    }
+    const wrap = document.createElement('div');
+    wrap.className = 'data-table-wrap';
+    wrap.appendChild(table);
+    return wrap;
+  }
+
+  const keys = Object.keys(value);
+  if (keys.length === 0) {
+    const span = document.createElement('span');
+    span.className = 'muted';
+    span.textContent = '(none)';
+    return span;
+  }
+  const table = document.createElement('table');
+  table.className = 'data-table';
+  const tbody = document.createElement('tbody');
+  keys.forEach(k => {
+    const tr = document.createElement('tr');
+    const th = document.createElement('th');
+    th.textContent = k;
+    const td = document.createElement('td');
+    td.appendChild(buildValueTable(value[k], depth + 1));
+    tr.append(th, td);
+    tbody.appendChild(tr);
+  });
+  table.appendChild(tbody);
+  const wrap = document.createElement('div');
+  wrap.className = 'data-table-wrap';
+  wrap.appendChild(table);
+  return wrap;
+}
+
+// Renders a short plain-language summary, with the full raw response collapsed
+// behind a "Show technical details" toggle (shown as a spreadsheet-style table,
+// not raw JSON). Summary lines are always inserted as plain text (never innerHTML)
+// because they can contain user-supplied content (document text, workflow names,
+// chat answers) — never trust it as markup.
+function renderOutcome(elId, summaryLines, rawObj) {
+  const el = document.getElementById(elId);
+  el.innerHTML = '';
+  const summary = document.createElement('div');
+  summary.className = 'outcome-summary';
+  summaryLines.forEach(line => {
+    const row = document.createElement('div');
+    row.textContent = line;
+    summary.appendChild(row);
+  });
+  el.appendChild(summary);
+
+  const toggle = document.createElement('button');
+  toggle.type = 'button';
+  toggle.className = 'btn btn-ghost raw-toggle';
+  toggle.textContent = 'Show technical details';
+  const raw = document.createElement('div');
+  raw.hidden = true;
+  raw.appendChild(buildValueTable(rawObj));
+  toggle.addEventListener('click', () => {
+    raw.hidden = !raw.hidden;
+    toggle.textContent = raw.hidden ? 'Show technical details' : 'Hide technical details';
+  });
+  el.append(toggle, raw);
 }
 
 async function api(path, opts={}) {
@@ -282,18 +544,60 @@ async function api(path, opts={}) {
   return data;
 }
 
+// --- App state: auth -> workspace setup -> dashboard ---
+
+function renderAppState() {
+  const hasToken = !!token;
+  const hasWorkspace = workspaces.length > 0;
+
+  document.getElementById('screen-auth').hidden = hasToken;
+  document.getElementById('statusBar').hidden = !hasToken;
+  document.getElementById('workspaceSwitcher').hidden = !(hasToken && hasWorkspace);
+  document.getElementById('screen-dashboard').hidden = !(hasToken && hasWorkspace);
+
+  const wsPanel = document.getElementById('workspaceSetupPanel');
+  const cancelBtn = document.getElementById('cancelNewWorkspaceBtn');
+
+  if (!hasToken) {
+    wsPanel.hidden = true;
+    wsPanel.classList.remove('standalone', 'force-open');
+    cancelBtn.hidden = true;
+    return;
+  }
+  if (!hasWorkspace) {
+    wsPanel.hidden = false;
+    wsPanel.classList.add('standalone');
+    cancelBtn.hidden = true;
+  } else {
+    wsPanel.classList.remove('standalone');
+    wsPanel.hidden = !wsPanel.classList.contains('force-open');
+    cancelBtn.hidden = !wsPanel.classList.contains('force-open');
+  }
+}
+
+function toggleNewWorkspacePanel() {
+  const wsPanel = document.getElementById('workspaceSetupPanel');
+  wsPanel.classList.toggle('force-open');
+  renderAppState();
+}
+
+function hideNewWorkspacePanel() {
+  document.getElementById('workspaceSetupPanel').classList.remove('force-open');
+  renderAppState();
+}
+
 async function refreshSession() {
-  if (!token) return;
+  if (!token) { renderAppState(); return; }
   try {
     const me = await api('/api/auth/me');
     document.getElementById('sessionInfo').textContent = `${me.full_name} (${me.email})`;
-    const workspaces = await api('/api/workspaces');
+    workspaces = await api('/api/workspaces');
     const sel = document.getElementById('workspaceSelect');
     sel.innerHTML = '';
     workspaces.forEach(w => {
       const opt = document.createElement('option');
       opt.value = w.id;
-      opt.textContent = `${w.name} [${w.industry}] (${w.role})`;
+      opt.textContent = `${w.name} (${w.role})`;
       sel.appendChild(opt);
     });
     if (workspaces.length) {
@@ -303,7 +607,23 @@ async function refreshSession() {
       sel.value = currentWorkspaceId;
       localStorage.setItem('platform_ws', currentWorkspaceId);
     }
-  } catch {}
+  } catch {
+    // Invalid/expired token — treat as signed out rather than getting stuck.
+    token = '';
+    workspaces = [];
+    localStorage.removeItem('platform_token');
+  }
+  renderAppState();
+}
+
+function signOut() {
+  localStorage.removeItem('platform_token');
+  localStorage.removeItem('platform_ws');
+  token = '';
+  currentWorkspaceId = '';
+  workspaces = [];
+  flash('Signed out');
+  renderAppState();
 }
 
 async function registerUser() {
@@ -317,7 +637,7 @@ async function registerUser() {
   });
   token = data.access_token;
   localStorage.setItem('platform_token', token);
-  flash('Registered & signed in');
+  flash('Account created & signed in');
   await refreshSession();
 }
 
@@ -341,31 +661,45 @@ async function createWorkspace() {
     json: {
       name: document.getElementById('wsName').value,
       industry: document.getElementById('wsIndustry').value,
-      currency: document.getElementById('wsCurrency').value || 'USD',
+      currency: document.getElementById('wsCurrency').value || 'PKR',
       timezone: document.getElementById('wsTimezone').value || 'UTC',
       data_use_terms_accepted: document.getElementById('wsTerms').checked,
     }
   });
   currentWorkspaceId = ws.id;
   localStorage.setItem('platform_ws', currentWorkspaceId);
+  document.getElementById('workspaceSetupPanel').classList.remove('force-open');
   flash('Workspace created');
   await refreshSession();
 }
 
 const splitCsv = (id) => document.getElementById(id).value.split(',').map(s => s.trim()).filter(Boolean);
 
+function getCheckedValues(group) {
+  const values = Array.from(
+    document.querySelectorAll(`input[type=checkbox][data-group="${group}"]:checked`)
+  ).map(b => b.value);
+  const other = document.getElementById(`other-${group}`);
+  if (other && other.value.trim()) values.push(other.value.trim());
+  return values;
+}
+
 async function saveProfile() {
   const prof = await api(`/api/business-profile/${currentWorkspaceId}`, {
     method: 'PUT',
     json: {
       products_services: splitCsv('profProducts'),
-      sales_channels: splitCsv('profChannels'),
-      data_sources: splitCsv('profSources'),
-      pain_points: splitCsv('profPain'),
+      sales_channels: getCheckedValues('channels'),
+      data_sources: getCheckedValues('sources'),
+      pain_points: getCheckedValues('pain'),
       owner_assumptions: splitCsv('profAssumptions'),
     }
   });
-  document.getElementById('profileOutput').textContent = JSON.stringify(prof, null, 2);
+  renderOutcome('profileOutput', [
+    '✅ Business profile saved.',
+    `Sales channels: ${prof.sales_channels.length ? prof.sales_channels.join(', ') : 'none selected'}`,
+    `Data sources: ${prof.data_sources.length ? prof.data_sources.join(', ') : 'none selected'}`,
+  ], prof);
   flash('Profile saved');
 }
 
@@ -374,34 +708,65 @@ async function runDiscovery() {
     method: 'POST',
     json: { notes: document.getElementById('discNotes').value, use_llm: false }
   });
-  document.getElementById('profileOutput').textContent = JSON.stringify(res, null, 2);
+  renderOutcome('profileOutput', [
+    '✅ Discovery completed.',
+    `Confirmed facts: ${(res.confirmed_facts || []).length}`,
+    `Still unknown: ${(res.unknowns || []).length}`,
+    `AI suggestions: ${(res.ai_hypotheses || []).length}`,
+  ], res);
   flash('Discovery completed');
+}
+
+async function prepareUploadBlob(file) {
+  // Silently gzip large uploads in-browser so a shop-owner's big CSV/XLSX
+  // export clears the backend's 5 MB ceiling without ever seeing an error.
+  if (typeof CompressionStream === 'undefined') {
+    return { blob: file, compressed: false };
+  }
+  try {
+    const compressedStream = file.stream().pipeThrough(new CompressionStream('gzip'));
+    const blob = await new Response(compressedStream).blob();
+    return { blob, compressed: true };
+  } catch {
+    return { blob: file, compressed: false };
+  }
 }
 
 async function previewImport() {
   const f = document.getElementById('importFile').files[0];
   if (!f) return flash('Choose a CSV or XLSX file first', true);
+  const { blob, compressed } = await prepareUploadBlob(f);
   const fd = new FormData();
-  fd.append('file', f);
+  fd.append('file', blob, f.name);
+  if (compressed) fd.append('compressed', 'gzip');
   const res = await api(`/api/data-import/${currentWorkspaceId}/preview`, { method: 'POST', body: fd });
-  document.getElementById('importOutput').textContent = JSON.stringify(res, null, 2);
+  renderOutcome('importOutput', [
+    `File "${res.filename}" has ${res.total_rows} row(s) and ${res.columns.length} column(s).`,
+    res.phi_detected ? '⚠️ Possible sensitive personal data detected — it will be removed automatically.' : '✅ No sensitive personal data detected.',
+    res.warnings.length ? `⚠️ ${res.warnings.length} quality warning(s) found — check details below.` : '✅ No quality warnings.',
+  ], res);
   flash('Preview generated');
 }
 
 async function commitImport() {
   const f = document.getElementById('importFile').files[0];
   if (!f) return flash('Choose a CSV or XLSX file first', true);
+  const { blob, compressed } = await prepareUploadBlob(f);
   const fd = new FormData();
-  fd.append('file', f);
+  fd.append('file', blob, f.name);
+  if (compressed) fd.append('compressed', 'gzip');
   const res = await api(`/api/data-import/${currentWorkspaceId}/commit`, { method: 'POST', body: fd });
-  document.getElementById('importOutput').textContent = JSON.stringify(res, null, 2);
+  renderOutcome('importOutput', [
+    `✅ Imported ${res.job.accepted_rows} row(s).`,
+    res.job.rejected_rows ? `⚠️ ${res.job.rejected_rows} row(s) were skipped — see details below.` : 'No rows were skipped.',
+  ], res);
   flash(`Imported ${res.job.accepted_rows} row(s)`);
 }
 
 async function loadSynthetic() {
   const res = await api(`/api/data-import/${currentWorkspaceId}/synthetic`, { method: 'POST' });
-  document.getElementById('importOutput').textContent = JSON.stringify(res, null, 2);
-  flash(`Loaded ${res.job.accepted_rows} synthetic rows`);
+  renderOutcome('importOutput', [`✅ Loaded ${res.job.accepted_rows} sample row(s) so you can try the dashboard.`], res);
+  flash(`Loaded ${res.job.accepted_rows} sample rows`);
 }
 
 async function loadAnalytics() {
@@ -410,8 +775,22 @@ async function loadAnalytics() {
   document.getElementById('kpiGross').textContent = `${res.currency} ${res.gross_sales.toFixed(2)}`;
   document.getElementById('kpiAov').textContent = `${res.currency} ${res.average_order_value.toFixed(2)}`;
   document.getElementById('kpiStock').textContent = String(res.low_stock_items.length);
-  document.getElementById('analyticsOutput').textContent = JSON.stringify(res, null, 2);
-  flash('Analytics updated');
+  renderOutcome('analyticsOutput', [
+    `Based on ${res.completed_orders_count} completed order(s).`,
+    res.low_stock_items.length ? `⚠️ ${res.low_stock_items.length} item(s) are low on stock.` : '✅ No low-stock items right now.',
+  ], res);
+  flash('Updated');
+}
+
+async function loadForecast() {
+  const narrate = document.getElementById('forecastNarrate').checked;
+  const res = await api(`/api/analytics/${currentWorkspaceId}/forecast?narrate=${narrate}`);
+  const lines = [];
+  if (res.narrative) lines.push(res.narrative);
+  lines.push(res.anomalies.length ? `⚠️ ${res.anomalies.length} unusual day(s) found in recent sales.` : '✅ No unusual sales days found.');
+  lines.push(res.reorder_suggestions.length ? `⚠️ ${res.reorder_suggestions.length} item(s) may run out of stock soon.` : '✅ No items are at risk of running out soon.');
+  renderOutcome('forecastOutput', lines, res);
+  flash('Forecast updated');
 }
 
 async function generateAnalysis(useLlm) {
@@ -420,15 +799,65 @@ async function generateAnalysis(useLlm) {
     json: { use_llm: useLlm }
   });
   latestReportId = res.id;
-  document.getElementById('analysisOutput').textContent = JSON.stringify(res, null, 2);
-  flash('Grounded analysis report saved');
+  const lines = [res.overview];
+  const recs = (res.recommendations || []).slice(0, 3);
+  if (recs.length) {
+    lines.push('Top suggestions:');
+    recs.forEach(r => lines.push(`• ${r.title}`));
+  }
+  renderOutcome('analysisOutput', lines, res);
+  flash('Summary generated');
 }
 
 async function exportLatestReport() {
-  if (!latestReportId) return flash('Generate a report first', true);
+  if (!latestReportId) return flash('Generate a summary first', true);
   const md = await api(`/api/reports/${currentWorkspaceId}/${latestReportId}/export?format=markdown`);
-  document.getElementById('analysisOutput').textContent = md;
-  flash('Exported Markdown');
+  const el = document.getElementById('analysisOutput');
+  el.innerHTML = '';
+  const pre = document.createElement('pre');
+  pre.className = 'report-text';
+  pre.textContent = md;
+  el.appendChild(pre);
+  flash('Exported');
+}
+
+function onDocSourceModeChange() {
+  const mode = document.getElementById('docSourceMode').value;
+  document.getElementById('docFileRow').hidden = mode !== 'file';
+  document.getElementById('docLinkRow').hidden = mode !== 'link';
+}
+
+async function runDocExtract(fd, sourceLabel) {
+  const statusEl = document.getElementById('docFetchStatus');
+  statusEl.style.display = 'block';
+  statusEl.textContent = 'Fetching content…';
+  try {
+    const res = await api(`/api/documents/${currentWorkspaceId}/extract`, { method: 'POST', body: fd });
+    document.getElementById('docContent').value = res.content;
+    const titleEl = document.getElementById('docTitle');
+    if (!titleEl.value.trim()) titleEl.value = sourceLabel;
+    statusEl.textContent = `✅ Content fetched from "${sourceLabel}" (${res.char_count} characters). ` +
+      'Please read it below, then click "Save Document" to confirm and save it.';
+  } catch {
+    statusEl.textContent = '';
+    statusEl.style.display = 'none';
+  }
+}
+
+async function fetchDocFromFile() {
+  const f = document.getElementById('docFile').files[0];
+  if (!f) return flash('Choose a PDF or TXT file first', true);
+  const fd = new FormData();
+  fd.append('file', f);
+  await runDocExtract(fd, f.name);
+}
+
+async function fetchDocFromLink() {
+  const url = document.getElementById('docUrl').value.trim();
+  if (!url) return flash('Enter a link first', true);
+  const fd = new FormData();
+  fd.append('source_url', url);
+  await runDocExtract(fd, url);
 }
 
 async function ingestDoc() {
@@ -441,16 +870,59 @@ async function ingestDoc() {
       allowed_roles: ['owner', 'admin', 'member'],
     }
   });
-  document.getElementById('ragOutput').textContent = JSON.stringify(res, null, 2);
-  flash('Document ingested');
+  renderOutcome('ragOutput', [`✅ "${res.title}" saved. You can now ask questions about it.`], res);
+  flash('Document saved');
+  document.getElementById('docTitle').value = '';
+  document.getElementById('docContent').value = '';
+  document.getElementById('docUrl').value = '';
+  document.getElementById('docFile').value = '';
+  document.getElementById('docFetchStatus').style.display = 'none';
+  document.getElementById('docSourceMode').value = 'paste';
+  onDocSourceModeChange();
 }
 
 async function askTenantRag() {
   const res = await api(`/api/documents/${currentWorkspaceId}/ask`, {
     method: 'POST',
-    json: { question: document.getElementById('ragQuestion').value, use_llm: false }
+    json: {
+      question: document.getElementById('ragQuestion').value,
+      use_llm: document.getElementById('ragUseLlm').checked,
+      language: document.getElementById('ragLanguage').value,
+    }
   });
-  document.getElementById('ragOutput').textContent = JSON.stringify(res, null, 2);
+  renderOutcome('ragOutput', [
+    `Answer: ${res.answer}`,
+    `Based on ${res.sources.length} document excerpt(s) from your own files.`,
+  ], res);
+}
+
+async function saveWhatsAppIntegration() {
+  const accessToken = document.getElementById('waAccessToken').value;
+  const payload = {
+    phone_number_id: document.getElementById('waPhoneNumberId').value,
+    recipient_phone: document.getElementById('waRecipientPhone').value,
+    template_name: document.getElementById('waTemplateName').value,
+    template_language: document.getElementById('waTemplateLanguage').value || 'en_US',
+  };
+  if (accessToken) payload.access_token = accessToken;
+  const res = await api(`/api/integrations/${currentWorkspaceId}/whatsapp`, {
+    method: 'PUT',
+    json: payload,
+  });
+  renderOutcome('whatsappOutput', [
+    res.status === 'connected'
+      ? '✅ WhatsApp alerts are live and will send real messages.'
+      : 'ℹ️ Saved in demo mode — alerts will be logged but not actually sent until you add an access token.',
+  ], res);
+  flash(`WhatsApp settings saved (${res.status === 'connected' ? 'live' : 'demo mode'})`);
+}
+
+async function loadWhatsAppMessages() {
+  const res = await api(`/api/integrations/${currentWorkspaceId}/whatsapp/messages`);
+  const lines = res.length
+    ? res.slice(0, 10).map(m => `${new Date(m.created_at).toLocaleString()} — ${m.recipient_phone} — ${m.status}`)
+    : ['No messages sent yet.'];
+  renderOutcome('whatsappOutput', lines, res);
 }
 
 async function draftWorkflow() {
@@ -458,7 +930,7 @@ async function draftWorkflow() {
     method: 'POST',
     json: { template_key: document.getElementById('templateSelect').value }
   });
-  flash('Workflow drafted (awaiting approval)');
+  flash('Alert added (waiting for your approval)');
   await loadWorkflows();
 }
 
@@ -469,17 +941,50 @@ async function loadWorkflows() {
   wfs.forEach(w => {
     const div = document.createElement('div');
     div.className = 'box';
-    div.innerHTML = `<strong>${w.name}</strong> <span class="badge ${w.approval_status === 'approved' ? 'b-ok' : 'b-warn'}">${w.approval_status}</span> ${w.is_paused ? '<span class="badge b-err">PAUSED</span>' : ''}
-      <div style="font-size:12px;color:var(--muted);margin:6px 0">${w.description}</div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <button class="btn btn-green" onclick="approveWf('${w.id}')">Approve</button>
-        <button class="btn btn-primary" onclick="runWf('${w.id}')">Run Now</button>
-        <button class="btn btn-danger" onclick="pauseWf('${w.id}')">Kill Switch / Pause</button>
-      </div>`;
+
+    const title = document.createElement('strong');
+    title.textContent = w.name;
+    const statusBadge = document.createElement('span');
+    statusBadge.className = 'badge ' + (w.approval_status === 'approved' ? 'b-ok' : 'b-warn');
+    statusBadge.textContent = w.approval_status;
+    const head = document.createElement('div');
+    head.append(title, ' ', statusBadge);
+    if (w.is_paused) {
+      const pausedBadge = document.createElement('span');
+      pausedBadge.className = 'badge b-err';
+      pausedBadge.textContent = 'PAUSED';
+      head.append(' ', pausedBadge);
+    }
+
+    const desc = document.createElement('div');
+    desc.style.cssText = 'font-size:12px;color:var(--muted);margin:6px 0';
+    desc.textContent = w.description;
+
+    const actions = document.createElement('div');
+    actions.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap';
+    const approveBtn = document.createElement('button');
+    approveBtn.className = 'btn btn-green';
+    approveBtn.textContent = 'Approve';
+    approveBtn.addEventListener('click', () => approveWf(w.id));
+    const runBtn = document.createElement('button');
+    runBtn.className = 'btn btn-primary';
+    runBtn.textContent = 'Run Now';
+    runBtn.addEventListener('click', () => runWf(w.id));
+    const pauseBtn = document.createElement('button');
+    pauseBtn.className = 'btn btn-danger';
+    pauseBtn.textContent = 'Pause / Stop';
+    pauseBtn.addEventListener('click', () => pauseWf(w.id));
+    actions.append(approveBtn, runBtn, pauseBtn);
+
+    div.append(head, desc, actions);
     box.appendChild(div);
   });
+
   const execs = await api(`/api/automation/executions/${currentWorkspaceId}`);
-  document.getElementById('executionOutput').textContent = JSON.stringify(execs, null, 2);
+  const lines = execs.length
+    ? execs.slice(0, 10).map(e => `${new Date(e.created_at).toLocaleString()} — ${e.status}`)
+    : ['No runs yet.'];
+  renderOutcome('executionOutput', lines, execs);
 }
 
 async function approveWf(id) {
@@ -487,13 +992,13 @@ async function approveWf(id) {
     method: 'POST',
     json: { decision: 'approve' }
   });
-  flash('Workflow approved');
+  flash('Approved');
   await loadWorkflows();
 }
 
 async function pauseWf(id) {
   await api(`/api/automation/workflows/${currentWorkspaceId}/${id}/pause?kill_switch=true`, { method: 'POST' });
-  flash('Kill switch activated');
+  flash('Stopped');
   await loadWorkflows();
 }
 
@@ -503,10 +1008,11 @@ async function runWf(id) {
     method: 'POST',
     json: { idempotency_key: key }
   });
-  flash(`Execution status: ${res.status}`);
+  flash(`Run status: ${res.status}`);
   await loadWorkflows();
 }
 
+populateTimezones();
 refreshSession();
 </script>
 </body>

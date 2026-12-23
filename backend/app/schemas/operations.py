@@ -150,6 +150,39 @@ class AnalyticsSummaryOut(BaseModel):
     coverage: DataCoverageOut
 
 
+# --- Forecasting & Anomaly Detection ---
+class ForecastDayOut(BaseModel):
+    date: str
+    projected_net_sales: float
+
+
+class AnomalyOut(BaseModel):
+    date: str
+    net_sales: float
+    expected_mean: float
+    deviation_note: str
+
+
+class ReorderSuggestionOut(BaseModel):
+    item_name: str
+    sku: str | None
+    stock_quantity: int
+    estimated_days_until_stockout: float
+
+
+class ForecastSummaryOut(BaseModel):
+    workspace_id: UUID
+    currency: str
+    generated_at: datetime
+    lookback_days: int
+    forecast: list[ForecastDayOut]
+    anomalies: list[AnomalyOut]
+    reorder_suggestions: list[ReorderSuggestionOut]
+    narrative: str | None = None
+    model: str | None = None
+    provider: str | None = None
+
+
 # --- AI Analysis & Reports ---
 class ObservedFactOut(BaseModel):
     statement: str
@@ -171,6 +204,10 @@ class AIAnalysisRequest(BaseModel):
     use_llm: bool = Field(
         default=False,
         description="When true, uses configured LLMProvider to narrate validated metrics; falls back safely if offline.",
+    )
+    language: Literal["en", "ur", "roman_ur"] = Field(
+        default="en",
+        description="Narration language when use_llm=true: 'en', 'ur', or 'roman_ur'.",
     )
 
 
@@ -205,6 +242,12 @@ class TenantDocIngestRequest(BaseModel):
     )
 
 
+class DocumentExtractResponse(BaseModel):
+    content: str
+    source: str
+    char_count: int
+
+
 class TenantDocOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -222,6 +265,10 @@ class TenantRagAskRequest(BaseModel):
     top_k: int = Field(default=4, ge=1, le=10)
     min_similarity: float = Field(default=0.1, ge=0.0, le=1.0)
     use_llm: bool = Field(default=False)
+    language: Literal["en", "ur", "roman_ur"] = Field(
+        default="en",
+        description="Reply language when use_llm=true: 'en', 'ur', or 'roman_ur'.",
+    )
 
 
 class TenantRagSourceOut(BaseModel):
@@ -366,3 +413,120 @@ class WebhookDeliveryOut(BaseModel):
     error_message: str | None
     created_at: datetime
     completed_at: datetime | None
+
+
+# --- Inbound Webhooks (Phase 3.2) ---
+class InboundWebhookUpsertRequest(BaseModel):
+    allowed_events: list[str] = Field(..., min_length=1)
+    consent_granted: bool = True
+    replay_window_seconds: int = Field(default=300, ge=30, le=900)
+    event_workflow_map: dict[str, UUID] = Field(default_factory=dict)
+    display_name: str = Field(
+        default="Inbound Webhook Receiver", min_length=2, max_length=120
+    )
+    signing_secret: str | None = Field(
+        default=None,
+        min_length=16,
+        max_length=256,
+        description="Required on initial creation; omit on update to preserve existing encrypted secret.",
+    )
+    rotate_endpoint_id: bool = False
+
+
+class InboundWebhookOut(BaseModel):
+    id: UUID
+    workspace_id: UUID
+    provider_key: str
+    display_name: str
+    status: str
+    consent_granted: bool
+    endpoint_id: str
+    ingest_path: str
+    allowed_events: list[str]
+    replay_window_seconds: int
+    event_workflow_map: dict[str, str]
+    has_signing_secret: bool
+    credential_key_version: str | None = None
+    credentials_updated_at: datetime | None = None
+    last_synced_at: datetime | None = None
+    created_at: datetime
+
+
+class InboundWebhookEventOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    workspace_id: UUID
+    integration_id: UUID | None
+    endpoint_id: str
+    delivery_id: str
+    event_type: str
+    idempotency_key: str
+    status: str
+    payload_sanitized: dict[str, Any]
+    payload_sha256: str
+    workflow_id: UUID | None
+    execution_id: UUID | None
+    attempt_count: int
+    error_message: str | None
+    received_at: datetime
+    processed_at: datetime | None
+
+
+class InboundWebhookIngestResponse(BaseModel):
+    accepted: bool = True
+    event_id: UUID
+    delivery_id: str
+    event_type: str
+    status: str
+
+
+# --- WhatsApp Outbound Alerts ---
+class WhatsAppIntegrationUpsertRequest(BaseModel):
+    phone_number_id: str = Field(..., min_length=3, max_length=60)
+    recipient_phone: str = Field(..., min_length=6, max_length=32)
+    template_name: str = Field(..., min_length=1, max_length=120)
+    template_language: str = Field(default="en_US", max_length=20)
+    consent_granted: bool = True
+    display_name: str = Field(
+        default="WhatsApp Alerts", min_length=2, max_length=120
+    )
+    access_token: str | None = Field(
+        default=None,
+        min_length=16,
+        max_length=4096,
+        description="Meta WhatsApp Cloud API access token. Optional — omit to "
+        "keep the integration in mock mode (or preserve an existing token on update).",
+    )
+
+
+class WhatsAppIntegrationOut(BaseModel):
+    id: UUID
+    workspace_id: UUID
+    provider_key: str
+    display_name: str
+    status: str
+    consent_granted: bool
+    phone_number_id: str
+    recipient_phone: str
+    template_name: str
+    template_language: str
+    has_credentials: bool
+    credential_key_version: str | None = None
+    credentials_updated_at: datetime | None = None
+    created_at: datetime
+
+
+class WhatsAppMessageLogOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    workspace_id: UUID
+    workflow_id: UUID | None
+    execution_id: UUID | None
+    recipient_phone: str
+    template_name: str
+    status: str
+    external_message_id: str | None
+    error_message: str | None
+    created_at: datetime

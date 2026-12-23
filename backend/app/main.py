@@ -16,6 +16,7 @@ from app.api.search import router as search_router
 from app.core.config import get_settings, validate_runtime_security
 from app.core.logging import setup_logging
 from app.db.init_db import init_db
+from app.services.scheduler import start_scheduler, stop_scheduler
 
 settings = get_settings()
 setup_logging()
@@ -23,10 +24,12 @@ setup_logging()
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """Validate runtime security and ensure ORM tables exist on startup."""
+    """Validate runtime security, ensure ORM tables exist, and run the automation scheduler."""
     validate_runtime_security(get_settings())
     init_db()
+    start_scheduler()
     yield
+    stop_scheduler()
 
 
 app = FastAPI(

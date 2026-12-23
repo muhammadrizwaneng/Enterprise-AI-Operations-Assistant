@@ -31,6 +31,7 @@ def rag_ask(
             request.question,
             top_k=request.top_k,
             min_similarity=request.min_similarity,
+            language=request.language,
         )
     except RAGError as exc:
         logger.warning("RAG failed status=%s error=%s", exc.status_code, exc)

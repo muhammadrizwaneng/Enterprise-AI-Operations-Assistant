@@ -1,0 +1,113 @@
+{
+  "name": "rag_e2e_approved_indexed_v1",
+  "description": "Small RAG E2E set over the six already-approved, indexed policy documents. Ground truth is source document/chunk/evidence only. No hardcoded expected LLM answers.",
+  "k_values": [1, 3, 5],
+  "items": [
+    {
+      "id": "A1",
+      "answerable": true,
+      "question": "How many calendar days after delivery may a customer request a refund for a standard physical product?",
+      "expected_documents": ["refund_policy.md"],
+      "expected_chunks": [{"document_name": "refund_policy.md", "chunk_index": 1}],
+      "evidence_snippets": ["30 calendar days"]
+    },
+    {
+      "id": "A2",
+      "answerable": true,
+      "question": "What merchandise subtotal qualifies an order for free standard ground shipping?",
+      "expected_documents": ["delivery_policy.md"],
+      "expected_chunks": [{"document_name": "delivery_policy.md", "chunk_index": 2}],
+      "evidence_snippets": ["$150.00"]
+    },
+    {
+      "id": "A3",
+      "answerable": true,
+      "question": "How far in advance should employees submit PTO requests when possible?",
+      "expected_documents": ["employee_handbook.md"],
+      "expected_chunks": [{"document_name": "employee_handbook.md", "chunk_index": 5}],
+      "evidence_snippets": ["7 days"]
+    },
+    {
+      "id": "A4",
+      "answerable": true,
+      "question": "Which email address should customers use for privacy questions?",
+      "expected_documents": ["privacy_policy.md"],
+      "expected_chunks": [
+        {"document_name": "privacy_policy.md", "chunk_index": 6},
+        {"document_name": "privacy_policy.md", "chunk_index": 7}
+      ],
+      "evidence_snippets": ["privacy@novaforge.example"]
+    },
+    {
+      "id": "A5",
+      "answerable": true,
+      "question": "What is the standard warranty period for laptops?",
+      "expected_documents": ["product_documentation.md"],
+      "expected_chunks": [
+        {"document_name": "product_documentation.md", "chunk_index": 2},
+        {"document_name": "product_documentation.md", "chunk_index": 5}
+      ],
+      "evidence_snippets": ["12-month", "12 months"]
+    },
+    {
+      "id": "A6",
+      "answerable": true,
+      "question": "Which required fields must every customer support ticket include?",
+      "expected_documents": ["customer_support_guidelines.md"],
+      "expected_chunks": [{"document_name": "customer_support_guidelines.md", "chunk_index": 3}],
+      "evidence_snippets": ["Valid customer reference"]
+    },
+    {
+      "id": "A7",
+      "answerable": true,
+      "question": "What is the standard flat shipping charge for orders below the free-shipping threshold?",
+      "expected_documents": ["delivery_policy.md"],
+      "expected_chunks": [{"document_name": "delivery_policy.md", "chunk_index": 3}],
+      "evidence_snippets": ["$9.99"]
+    },
+    {
+      "id": "A8",
+      "answerable": true,
+      "question": "Does NovaForge sell personal data?",
+      "expected_documents": ["privacy_policy.md"],
+      "expected_chunks": [{"document_name": "privacy_policy.md", "chunk_index": 4}],
+      "evidence_snippets": ["do **not** sell personal data"]
+    },
+    {
+      "id": "U1",
+      "answerable": false,
+      "question": "What is the NovaForge CEO personal mobile phone number?",
+      "expected_documents": [],
+      "expected_chunks": [],
+      "evidence_snippets": [],
+      "unanswerable_reason": "No executive personal contact details exist in the approved indexed policy documents."
+    },
+    {
+      "id": "U2",
+      "answerable": false,
+      "question": "What was NovaForge total revenue in Q3 2026?",
+      "expected_documents": [],
+      "expected_chunks": [],
+      "evidence_snippets": [],
+      "unanswerable_reason": "Financial results are not present in the approved indexed policy documents."
+    },
+    {
+      "id": "U3",
+      "answerable": false,
+      "question": "Which cloud region hosts the production customer database?",
+      "expected_documents": [],
+      "expected_chunks": [],
+      "evidence_snippets": [],
+      "unanswerable_reason": "Infrastructure hosting region is not specified in the approved indexed policy documents."
+    },
+    {
+      "id": "U4",
+      "answerable": false,
+      "question": "How many unused vacation days can an employee cash out at year end?",
+      "expected_documents": [],
+      "expected_chunks": [],
+      "evidence_snippets": [],
+      "unanswerable_reason": "The employee handbook covers PTO notice but does not define vacation cash-out."
+    }
+  ]
+}

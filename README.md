@@ -9,6 +9,8 @@ Local-first foundation for an enterprise AI operations assistant.
 - **Phase 2:** Embeddings (`nomic-embed-text`, 768-d), chunking, document ingestion into `document_embeddings`
 - **Phase 3:** Semantic search API — retrieve ranked policy chunks via pgvector cosine distance
 - **Phase 4:** RAG — grounded LLM answers over retrieved chunks with source attribution
+- **Phase 3.3:** WhatsApp outbound alerts (mock-mode by default), Urdu/Roman Urdu reply language,
+  deterministic sales forecast & anomaly detection, and a lightweight in-process automation scheduler
 
 > LangChain/LangGraph, MCP, AI agents, Docker, and CI/CD are intentionally **not** included yet.
 
@@ -304,6 +306,35 @@ LLM/chat, semantic-search, and RAG unit tests **mock** providers / DB sessions �
 - **System vs user prompts:** system sets behavior; user is the actual question; assistant is the model reply.
 - **Provider abstraction:** business code calls `LLMProvider.chat()`; Ollama or OpenAI-compatible backends can be swapped via `LLM_PROVIDER`.
 - **Conversation history:** each turn is stored in PostgreSQL (`conversations` / `messages`) and replayed into the next LLM call.
+
+## Phase 3.3 — WhatsApp alerts, Urdu chat, forecasting, scheduler
+
+**WhatsApp outbound alerts.** Configure per workspace via `PUT /api/integrations/{workspace_id}/whatsapp`
+(`phone_number_id`, `recipient_phone`, `template_name`, optional `access_token`). Omitting
+`access_token` keeps the integration in **mock mode** — the `whatsapp_low_stock_alert` /
+`whatsapp_daily_summary` automation templates still run end-to-end and log every attempt to
+`GET /api/integrations/{workspace_id}/whatsapp/messages`, they just don't call the real Meta
+Graph API. Business-initiated WhatsApp messages outside a 24h customer-reply window require a
+pre-approved message template in Meta Business Manager — see
+`backend/app/services/whatsapp_connector_service.py`.
+
+**Urdu / Roman Urdu replies.** `POST /api/v1/chat`, `POST /api/v1/rag/ask`,
+`POST /api/documents/{workspace_id}/ask`, and `POST /api/ai/analysis/{workspace_id}` all accept an
+optional `language` field (`"en"` default, `"ur"` for Urdu script, `"roman_ur"` for Roman Urdu).
+Only affects LLM-narrated answers (`use_llm=true`); extractive/deterministic answers stay in the
+source document's language.
+
+**Forecast & anomaly detection.** `GET /api/analytics/{workspace_id}/forecast` (optional
+`?narrate=true&language=roman_ur`) returns a deterministic 7-day, day-of-week-weighted sales
+forecast, z-score anomaly flags over the trailing window, and stockout-velocity reorder
+suggestions — pure stdlib statistics, no ML dependency, consistent with this engine's
+"deterministic facts, never LLM guesses" rule.
+
+**Automation scheduler.** A single in-process APScheduler job (`backend/app/services/scheduler.py`)
+polls every 15 minutes for approved, enabled, non-paused workflows with a `schedule:daily` or
+`schedule:hourly` trigger type and runs them via the existing `execute_workflow()` with a
+deterministic per-period idempotency key — no Redis/Celery, and no double-runs across restarts
+or multiple instances.
 
 ## Technology stack
 

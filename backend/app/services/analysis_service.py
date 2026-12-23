@@ -9,7 +9,9 @@ from sqlalchemy.orm import Session
 
 from app.core.logging import get_logger
 from app.models.platform import AnalysisReport, PlatformAccount, Workspace
+from app.schemas.operations import ForecastSummaryOut
 from app.services.analytics_service import compute_workspace_analytics
+from app.services.language import apply_language_instruction
 from app.services.llm.base import ChatMessage, LLMError, LLMProvider
 from app.services.llm.factory import get_llm_provider
 from app.services.onboarding_service import get_or_create_profile, recompute_facts_and_unknowns
@@ -24,6 +26,7 @@ def generate_grounded_analysis(
     account: PlatformAccount,
     title: str | None = None,
     use_llm: bool = False,
+    language: str = "en",
     llm_provider: LLMProvider | None = None,
 ) -> AnalysisReport:
     """
@@ -159,12 +162,12 @@ def generate_grounded_analysis(
                 "Do NOT invent any numbers that are not in the JSON below, and clearly note if data is sparse.\n"
                 f"Metrics: {json.dumps(analytics.model_dump(), default=str)}"
             )
+            system_content = apply_language_instruction(
+                "You are an operations analyst. Never invent numbers.", language
+            )
             resp = provider.chat(
                 [
-                    ChatMessage(
-                        role="system",
-                        content="You are an operations analyst. Never invent numbers.",
-                    ),
+                    ChatMessage(role="system", content=system_content),
                     ChatMessage(role="user", content=prompt),
                 ],
                 temperature=0.2,
@@ -242,3 +245,45 @@ def export_report_markdown(report: AnalysisReport) -> str:
         )
 
     return "\n".join(lines) + "\n"
+
+
+def narrate_forecast(
+    forecast: ForecastSummaryOut,
+    *,
+    language: str = "en",
+    llm_provider: LLMProvider | None = None,
+) -> tuple[str | None, str | None, str | None]:
+    """
+    Narrate a deterministic ForecastSummaryOut in plain language via the LLM.
+
+    Returns (narrative, model, provider); narrative is None if the LLM is
+    unavailable or disabled — the deterministic forecast numbers are always
+    valid on their own without narration.
+    """
+    provider = llm_provider or get_llm_provider()
+    prompt = (
+        "Explain these VALIDATED sales forecast, anomaly, and reorder figures in 2-4 "
+        "concise sentences for a small business owner. Do NOT invent any numbers that "
+        "are not in the JSON below.\n"
+        f"Forecast data: {json.dumps(forecast.model_dump(mode='json'), default=str)}"
+    )
+    system_content = apply_language_instruction(
+        "You are an operations analyst. Never invent numbers, only explain the figures given.",
+        language,
+    )
+    try:
+        resp = provider.chat(
+            [
+                ChatMessage(role="system", content=system_content),
+                ChatMessage(role="user", content=prompt),
+            ],
+            temperature=0.2,
+        )
+    except LLMError as exc:
+        logger.warning("LLM forecast narration skipped: %s", exc)
+        return None, None, None
+
+    narrative = resp.content.strip()
+    if not narrative:
+        return None, None, None
+    return narrative, resp.model, resp.provider

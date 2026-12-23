@@ -581,6 +581,98 @@ class WebhookDelivery(Base):
     )
 
 
+class WhatsAppMessageLog(Base):
+    """Outbound WhatsApp (Meta Cloud API) alert delivery audit and status record."""
+
+    __tablename__ = "whatsapp_message_logs"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("workspaces.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    workflow_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("automation_workflows.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    execution_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("automation_executions.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    recipient_phone: Mapped[str] = mapped_column(String(32), nullable=False)
+    template_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    status: Mapped[str] = mapped_column(String(30), nullable=False)
+    external_message_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    error_message: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+
+class InboundWebhookEvent(Base):
+    """Durable, idempotent record of verified inbound webhook events."""
+
+    __tablename__ = "inbound_webhook_events"
+    __table_args__ = (
+        UniqueConstraint(
+            "workspace_id",
+            "delivery_id",
+            name="uq_inbound_webhook_workspace_delivery",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("workspaces.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    integration_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("integration_connections.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    endpoint_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    delivery_id: Mapped[str] = mapped_column(String(120), nullable=False)
+    event_type: Mapped[str] = mapped_column(String(80), nullable=False)
+    idempotency_key: Mapped[str] = mapped_column(String(160), nullable=False)
+    status: Mapped[str] = mapped_column(String(30), nullable=False, default="received")
+    payload_sanitized: Mapped[dict[str, Any]] = mapped_column(
+        JSON, nullable=False, default=dict
+    )
+    payload_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    workflow_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("automation_workflows.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    execution_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("automation_executions.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    attempt_count: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    error_message: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    received_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    processed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+
 class AuditLog(Base):
     """Append-only audit trail (ORM mutation/deletion blocked; DB triggers recommended in prod)."""
 

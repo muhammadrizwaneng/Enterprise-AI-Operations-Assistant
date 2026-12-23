@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, Field, field_validator
 
 # Align with Settings.rag_top_k / semantic_search_max_top_k bounds.
@@ -30,6 +32,10 @@ class RagAskRequest(BaseModel):
         ge=0.0,
         le=1.0,
         description="Minimum cosine similarity for retrieved chunks.",
+    )
+    language: Literal["en", "ur", "roman_ur"] = Field(
+        default="en",
+        description="Reply language: 'en', 'ur' (Urdu script), or 'roman_ur' (Roman Urdu).",
     )
 
     @field_validator("question")
